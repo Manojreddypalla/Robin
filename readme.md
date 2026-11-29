@@ -1,6 +1,13 @@
 # Robin
 
-Robin is a local-first AI application with a FastAPI backend, a React/TypeScript interface, and a native Python CLI. Its existing workspaces cover chat, PDF books, repository inspection, research, ingestion, memory, model providers, MCP clients, external CLI agents, tools, and settings.
+Robin is a local-first AI application with a FastAPI backend, a React/TypeScript interface, and a native Python CLI. Its existing workspaces cover chat, PDF/EPUB books, repository inspection, deep research, ingestion, memory, model providers, MCP clients, external CLI agents, tools, and settings.
+
+## Deep Research & Local Literature
+
+- **Recursive Research Engine:** Executes pinned `dzhng/deep-research` (`1f8f3e2`) through Robin's model and source adapters across `standard`, `deep`, `academic`, `local`, and `combined` modes.
+- **Curated Web & Academic Discovery:** Queries Wikipedia, arXiv, and DuckDuckGo, prioritizes 55 categorized high-signal domains (reference, academic, engineering docs, analysis, data/standards), parses full page content in parallel, and enforces source-checked citations.
+- **Local Research (PDF / EPUB / MD / TXT):** Upload research papers, books, and EPUBs directly from the Deep Research or Vault panels and run `local` or `combined` research over indexed and full-text lexical passages.
+- **Live Progress Trace:** Starts runs asynchronously (`POST /api/research/start`), streams stage/query/source/learning progress into a collapsible trace panel, and supports cancellation.
 
 Development continues in the full application on `codex/robin-integrated-rebuild`. The backend reliability changes preserve the existing interface. The separate experimental application is not the default launch target.
 
