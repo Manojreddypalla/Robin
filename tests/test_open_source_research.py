@@ -194,3 +194,247 @@ class OpenSourceResearchTests(IsolatedRobinTestCase):
         source = (root / "deep-research.ts").read_text()
         self.assertIn("export async function deepResearch", source)
         self.assertIn("return deepResearch({", source)
+
+    def test_report_repair_prompt_preserves_numbered_sources_and_recovers(self):
+        prompts = []
+
+        async def fake_stream(messages, *args, **kwargs):
+            prompts.append(messages[-1].content)
+            if len(prompts) == 1:
+                yield json.dumps({"reportMarkdown": "Summary citing [3]."})
+            else:
+                yield json.dumps({"reportMarkdown": "Summary citing [1] and [2]."})
+
+        ports = research._ResearchPorts(
+            run_id="repair-test",
+            query="test",
+            mode="deep",
+            model_choice="1",
+            provider_id=None,
+            model_id="gemma4:e4b",
+            cancel=asyncio.Event(),
+            depth=1,
+            allow_private_cloud=False,
+        )
+        ports.sources = [
+            {"url": "https://example.com/one", "inspection_status": "inspected"},
+            {"url": "https://example.com/two", "inspection_status": "inspected"},
+        ]
+        with patch.object(research, "astream_chat_llm", fake_stream):
+            result = asyncio.run(
+                ports.model(
+                    {
+                        "system": "sys",
+                        "prompt": "Write report",
+                        "schema": {"properties": {"reportMarkdown": {"type": "string"}}},
+                    }
+                )
+            )
+        self.assertEqual(len(prompts), 2)
+        self.assertIn("[1] https://example.com/one", prompts[1])
+        self.assertIn("[2] https://example.com/two", prompts[1])
+        self.assertIn("[3]", prompts[1])
+        self.assertIn("[1](https://example.com/one)", result["reportMarkdown"])
+        self.assertIn("[2](https://example.com/two)", result["reportMarkdown"])
+
+    def test_out_of_range_citation_still_raises_when_unrepaired(self):
+        async def bad_stream(*args, **kwargs):
+            yield json.dumps({"reportMarkdown": "Unsupported [5]."})
+
+        ports = research._ResearchPorts(
+            run_id="bad-cite-test",
+            query="test",
+            mode="deep",
+            model_choice="1",
+            provider_id=None,
+            model_id="gemma4:e4b",
+            cancel=asyncio.Event(),
+            depth=1,
+            allow_private_cloud=False,
+        )
+        ports.sources = [
+            {"url": "https://example.com/one", "inspection_status": "inspected"}
+        ]
+        with patch.object(research, "astream_chat_llm", bad_stream):
+            with self.assertRaises(ValueError):
+                asyncio.run(
+                    ports.model(
+                        {
+                            "system": "sys",
+                            "prompt": "Write report",
+                            "schema": {
+                                "properties": {"reportMarkdown": {"type": "string"}}
+                            },
+                        }
+                    )
+                )
+
+    def test_code_brackets_in_report_not_treated_as_citations(self):
+        async def code_stream(*args, **kwargs):
+            yield json.dumps({"reportMarkdown": "Indexing `arr[0]` works [1]."})
+
+        ports = research._ResearchPorts(
+            run_id="code-bracket-test",
+            query="test",
+            mode="deep",
+            model_choice="1",
+            provider_id=None,
+            model_id="gemma4:e4b",
+            cancel=asyncio.Event(),
+            depth=1,
+            allow_private_cloud=False,
+        )
+        ports.sources = [
+            {"url": "https://example.com/one", "inspection_status": "inspected"}
+        ]
+        with patch.object(research, "astream_chat_llm", code_stream):
+            result = asyncio.run(
+                ports.model(
+                    {
+                        "system": "sys",
+                        "prompt": "Write report",
+                        "schema": {"properties": {"reportMarkdown": {"type": "string"}}},
+                    }
+                )
+            )
+        self.assertIn("`arr[0]`", result["reportMarkdown"])
+        self.assertIn("[1](https://example.com/one)", result["reportMarkdown"])
+
+    def test_epub_ingestion_and_local_research_uses_full_passage(self):
+        import io
+        import uuid
+        import zipfile
+        from backend.app.services import ingestion_service, literature_engine
+
+        filename = f"paper_{uuid.uuid4().hex[:8]}.epub"
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as zf:
+            zf.writestr(
+                "mimetype",
+                "application/epub+zip",
+                compress_type=zipfile.ZIP_STORED,
+            )
+            zf.writestr(
+                "META-INF/container.xml",
+                "<?xml version='1.0'?><container version='1.0' xmlns='urn:oasis:names:tc:opendocument:xmlns:container'><rootfiles><rootfile full-path='OEBPS/content.opf' media-type='application/oebps-package+xml'/></rootfiles></container>",
+            )
+            zf.writestr(
+                "OEBPS/content.opf",
+                "<?xml version='1.0'?><package xmlns='http://www.idpf.org/2007/opf' version='2.0'><metadata xmlns:dc='http://purl.org/dc/elements/1.1/'><dc:title>Lattice Paper</dc:title><dc:creator>Ada</dc:creator></metadata><manifest><item id='c1' href='ch1.xhtml' media-type='application/xhtml+xml'/></manifest><spine><itemref idref='c1'/></spine></package>",
+            )
+            zf.writestr(
+                "OEBPS/ch1.xhtml",
+                "<html><body><h1>Quantum Lattice</h1><p>"
+                + ("Quantum lattice gauge theory preserves local symmetry. " * 12)
+                + "</p></body></html>",
+            )
+
+        with (
+            patch.object(ingestion_service, "BOOKS_DIR", literature_engine.BOOKS_DIR),
+            patch.object(ingestion_service, "_index") as mock_index,
+        ):
+            ingested = ingestion_service.ingest_literature_files(
+                [(filename, buf.getvalue())]
+            )
+        self.assertEqual(ingested["files_saved"], [filename])
+        self.assertGreater(ingested["chunks_indexed"], 0)
+        mock_index.assert_called_once()
+
+        seen_contents = []
+
+        async def structured(messages, **kwargs):
+            if '"queries"' in messages[0].content:
+                return json.dumps(
+                    {
+                        "queries": [
+                            {
+                                "query": "quantum lattice symmetry",
+                                "researchGoal": "verify local epub content",
+                            }
+                        ]
+                    }
+                )
+            seen_contents.append(messages[-1].content)
+            return json.dumps(
+                {
+                    "learnings": ["Quantum lattice gauge theory preserves local symmetry."],
+                    "followUpQuestions": [],
+                }
+            )
+
+        async def final(*args, **kwargs):
+            yield json.dumps(
+                {"reportMarkdown": "Local EPUB finding [1]."}
+            )
+
+        with (
+            patch.object(research, "invoke_utility_llm", structured),
+            patch.object(research, "astream_chat_llm", final),
+            patch.object(research, "query_code_archaeologist", return_value=("", [])),
+            patch.object(literature_engine, "get_book_vault", side_effect=RuntimeError("offline")),
+        ):
+            result = asyncio.run(
+                research.run_deep_research(
+                    "quantum lattice",
+                    mode="local",
+                    model_choice="1",
+                    max_iterations=1,
+                )
+            )
+        self.assertEqual(result["status"], "completed", result)
+        self.assertTrue(
+            any("Quantum lattice gauge theory preserves local symmetry." in c for c in seen_contents)
+        )
+        self.assertTrue(
+            any(s["url"].endswith(filename) for s in result["sources"])
+        )
+        self.assertIn("Local EPUB finding [1](", result["report_md"])
+
+    def test_start_deep_research_returns_running_and_persists_progress(self):
+        async def exercise():
+            entered = asyncio.Event()
+            release = asyncio.Event()
+
+            async def slow_upstream(payload, request, event, cancel, **kwargs):
+                await event({"type": "progress", "progress": {"currentDepth": 1, "totalDepth": 1, "currentQuery": "live query", "totalQueries": 1, "completedQueries": 0}})
+                await event({"type": "learnings", "learnings": ["Intermediate live learning."]})
+                entered.set()
+                await release.wait()
+                return {
+                    "type": "result",
+                    "learnings": ["Intermediate live learning."],
+                    "visitedUrls": [],
+                    "report": "",
+                    "partial": True,
+                }
+
+            with patch.object(research, "run_upstream_research", slow_upstream):
+                started = research.start_deep_research("live progress test", mode="standard", model_choice="1")
+                self.assertEqual(started["status"], "running")
+                await asyncio.wait_for(entered.wait(), 5)
+                mid = research.get_research_run(started["id"])
+                self.assertEqual(mid["status"], "running")
+                self.assertEqual(mid["state"]["learnings"], ["Intermediate live learning."])
+                release.set()
+                for _ in range(50):
+                    done = research.get_research_run(started["id"])
+                    if done["status"] != "running":
+                        break
+                    await asyncio.sleep(0.05)
+                self.assertNotEqual(done["status"], "running")
+
+        asyncio.run(exercise())
+
+    def test_curated_domains_prioritized_in_discovered_sources(self):
+        self.assertGreaterEqual(len(research.CURATED_DOMAINS), 50)
+        ranked = research._rank_discovered_sources(
+            [
+                {"url": "https://random-blog.example.com/post", "title": "Random"},
+                {"url": "https://docs.python.org/3/library/functools.html", "title": "Python Docs"},
+                {"url": "https://arxiv.org/abs/2401.00001", "title": "arXiv"},
+            ]
+        )
+        self.assertEqual(
+            [r["title"] for r in ranked[:2]],
+            ["Python Docs", "arXiv"],
+        )

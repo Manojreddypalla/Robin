@@ -42,7 +42,7 @@ def sync_books_catalog() -> list[dict[str, Any]]:
             for row in conn.execute("SELECT * FROM books_catalog")
         }
     for path in sorted(BOOKS_DIR.iterdir()):
-        if not path.is_file() or path.suffix.lower() not in {".pdf", ".txt", ".md"}:
+        if not path.is_file() or path.suffix.lower() not in {".pdf", ".epub", ".txt", ".md"}:
             continue
         if BOOKS_DIR.resolve() not in path.resolve().parents:
             continue
@@ -58,9 +58,9 @@ def sync_books_catalog() -> list[dict[str, Any]]:
         digest = _sha256_file(path)
         title, author, count, toc = path.stem, "", 1, []
         try:
-            if path.suffix.lower() == ".pdf":
+            if path.suffix.lower() in {".pdf", ".epub"}:
                 with fitz.open(path) as document:
-                    if document.needs_pass:
+                    if getattr(document, "needs_pass", False):
                         continue
                     metadata = document.metadata or {}
                     title = (metadata.get("title") or "").strip() or title
@@ -112,7 +112,7 @@ def _book_text_pages(path: Path) -> list[str]:
     cached = _page_text_cache.get(key)
     if cached is not None:
         return cached
-    if path.suffix.lower() == ".pdf":
+    if path.suffix.lower() in {".pdf", ".epub"}:
         with fitz.open(path) as document:
             pages = [page.get_text("text") for page in document]
     else:
@@ -198,7 +198,7 @@ def read_book_pages(
 
     if BOOKS_DIR.resolve() not in path.resolve().parents:
         raise PermissionError("Original is outside the managed library.")
-    if path.suffix.lower() != ".pdf":
+    if path.suffix.lower() not in {".pdf", ".epub"}:
         text = path.read_text(encoding="utf-8", errors="ignore")
         return {
             "book": book,
@@ -288,7 +288,7 @@ def lexical_search_books(
     hits: list[dict[str, Any]] = []
     for b in books:
         p = Path(b["file_path"])
-        if not p.exists() or p.suffix.lower() != ".pdf":
+        if not p.exists() or p.suffix.lower() not in {".pdf", ".epub", ".txt", ".md"}:
             continue
         try:
             for idx, txt in enumerate(_book_text_pages(p)):
@@ -541,6 +541,7 @@ def query_literature_hybrid(
         if not book:
             continue
         sorted_pages = sorted(page_set)[:3]
+        book_blocks: list[str] = []
         for p in sorted_pages:
             if total_chars >= max_evidence_chars:
                 break
@@ -548,6 +549,7 @@ def query_literature_hybrid(
             for pg in res["pages"]:
                 block = f"[{fname} — Page {pg['page']}]\n{pg['text'][:1800]}"
                 evidence_blocks.append(block)
+                book_blocks.append(block)
                 total_chars += len(block)
         citations.append(
             {
@@ -558,6 +560,7 @@ def query_literature_hybrid(
                 "pages": sorted_pages,
                 "url": None,
                 "snippet": snippets.get(fname, ""),
+                "content": "\n\n".join(book_blocks),
                 "highlights": find_page_highlight_boxes(
                     book["id"], sorted_pages[0], snippets.get(fname, query)
                 )

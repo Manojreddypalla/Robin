@@ -83,9 +83,9 @@ async def run_upstream_research(
     try:
         process.stdin.write((json.dumps(request) + "\n").encode())
         await process.stdin.drain()
-        async with asyncio.timeout(600):
+        async with asyncio.timeout(900):
             while True:
-                line = await await_cancellable(process.stdout.readline(), cancel, 90)
+                line = await await_cancellable(process.stdout.readline(), cancel, 130)
                 if not line:
                     raise RuntimeError(
                         "Open-source research worker exited without a result."
@@ -113,7 +113,7 @@ async def run_upstream_research(
                         raise ValueError("Unknown research worker request.")
                     try:
                         value = await await_cancellable(
-                            handle_request(event["method"], event["params"]), cancel, 80
+                            handle_request(event["method"], event["params"]), cancel, 120
                         )
                         response = {"id": event["id"], "result": value}
                     except RunCancelled:

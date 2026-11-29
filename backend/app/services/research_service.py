@@ -11,6 +11,7 @@ from contextlib import aclosing
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 from typing import Any
+from urllib.parse import urlparse
 
 import httpx
 
@@ -28,6 +29,94 @@ from .context_engine import ContextBudget, build_budgeted_messages
 
 _research_cancel_events: dict[str, asyncio.Event] = {}
 _research_cancel_loops: dict[str, asyncio.AbstractEventLoop] = {}
+
+CURATED_SOURCE_CATEGORIES: dict[str, tuple[str, ...]] = {
+    "reference": (
+        "en.wikipedia.org",
+        "plato.stanford.edu",
+        "britannica.com",
+        "scholarpedia.org",
+        "wolframalpha.com",
+        "archive.org",
+    ),
+    "academic": (
+        "arxiv.org",
+        "semanticscholar.org",
+        "pubmed.ncbi.nlm.nih.gov",
+        "ncbi.nlm.nih.gov",
+        "nature.com",
+        "science.org",
+        "ieee.org",
+        "dl.acm.org",
+        "springer.com",
+        "sciencedirect.com",
+        "plos.org",
+        "openreview.net",
+        "aclanthology.org",
+        "jmlr.org",
+    ),
+    "engineering": (
+        "docs.python.org",
+        "developer.mozilla.org",
+        "nodejs.org",
+        "react.dev",
+        "typescriptlang.org",
+        "fastapi.tiangolo.com",
+        "pytorch.org",
+        "huggingface.co",
+        "kubernetes.io",
+        "postgresql.org",
+        "sqlite.org",
+        "redis.io",
+        "rust-lang.org",
+        "go.dev",
+        "github.com",
+        "stackoverflow.com",
+    ),
+    "analysis": (
+        "engineering.fb.com",
+        "netflixtechblog.com",
+        "aws.amazon.com",
+        "cloud.google.com",
+        "martinfowler.com",
+        "lwn.net",
+        "news.ycombinator.com",
+        "arstechnica.com",
+    ),
+    "data_standards": (
+        "ourworldindata.org",
+        "data.worldbank.org",
+        "imf.org",
+        "oecd.org",
+        "who.int",
+        "cdc.gov",
+        "bls.gov",
+        "census.gov",
+        "nist.gov",
+        "ietf.org",
+        "w3.org",
+    ),
+}
+CURATED_DOMAINS: set[str] = {
+    domain for domains in CURATED_SOURCE_CATEGORIES.values() for domain in domains
+}
+
+
+def _is_curated_domain(url: str) -> bool:
+    host = (urlparse(url).hostname or "").lower()
+    return any(host == d or host.endswith("." + d) for d in CURATED_DOMAINS)
+
+
+def _rank_discovered_sources(discovered: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Prioritize already-inspected local evidence and curated high-signal domains."""
+    return sorted(
+        discovered,
+        key=lambda item: (
+            item.get("inspection_status") == "inspected",
+            _is_curated_domain(str(item.get("url") or "")),
+        ),
+        reverse=True,
+    )
 
 
 def cancel_research_run(run_id: str) -> bool:
@@ -232,13 +321,14 @@ class _ResearchPorts:
                 "Combined research with a cloud model requires explicit allow_private_cloud authorization through the API."
             )
         self.model_id = model_id or (provider["default_model"] if provider else None)
+        is_deep = mode in {"deep", "academic", "combined"}
         self.queries, self.sources = [], []
         self.state = {
             "stage": "starting",
             "depth": depth,
-            "breadth": 2,
+            "breadth": 3 if mode == "deep" else 2,
             "search_count": 0,
-            "max_searches": 8,
+            "max_searches": 16 if is_deep else 8,
             "learnings": [],
             "errors": [],
             "provider_id": provider_id,
@@ -315,29 +405,35 @@ class _ResearchPorts:
             "Use only source URLs supplied in evidence. Keep output concise enough to be valid complete JSON."
         )
         prompt = str(params.get("prompt", ""))[:32000]
+        inspected_sources = [
+            s for s in self.sources if s.get("inspection_status") == "inspected"
+        ]
+        numbered_sources = "\n".join(
+            f"[{index}] {source['url']}"
+            for index, source in enumerate(inspected_sources, 1)
+        )
+        max_cite = len(inspected_sources)
         if "reportMarkdown" in properties:
+            cite_rule = (
+                f"CRITICAL: There are ONLY {max_cite} inspected sources ([1] through [{max_cite}]). "
+                f"NEVER cite [{max_cite + 1}] or higher; the number of <learning> items is NOT the number of sources. "
+                if max_cite
+                else "No inspected sources are available; do not include numbered citations. "
+            )
+            word_limit = 600 if self.mode in {"deep", "academic", "combined"} else 250
             rules += (
-                " Override the upstream length request: write at most 250 words. "
+                f" Override the upstream length request: write at most {word_limit} words. "
                 "Use numbered citations [1], [2], etc. matching the supplied inspected-source order. "
-                "Do not generate URLs or a Sources section; the engine appends the verified source list."
+                + cite_rule
+                + "Do not generate URLs or a Sources section; the engine appends the verified source list."
             )
-            prompt = (
-                "Inspected source URLs:\n"
-                + "\n".join(
-                    f"[{index}] {source['url']}"
-                    for index, source in enumerate(
-                        [
-                            s
-                            for s in self.sources
-                            if s.get("inspection_status") == "inspected"
-                        ],
-                        1,
-                    )
-                )
-                + "\n\n"
-                + prompt
+            source_header = (
+                f"Inspected source URLs (ONLY [1]..[{max_cite}] are valid citations; do NOT cite [{max_cite + 1}] or higher):\n"
+                if max_cite
+                else "Inspected source URLs (none available; do not cite numbers):\n"
             )
-        for attempt in range(2):
+            prompt = source_header + numbered_sources + "\n\n" + prompt
+        for attempt in range(3):
             messages, _ = build_budgeted_messages(
                 guard + str(params.get("system", ""))[:2000] + rules,
                 prompt,
@@ -384,46 +480,50 @@ class _ResearchPorts:
                 raise RunCancelled()
             raw = re.sub(r"<think>.*?</think>", "", raw, flags=re.S).strip()
             if raw.startswith("```"):
-                raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw).strip()
+                raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw, flags=re.M).strip()
+            elif not raw.startswith("{") and "{" in raw and "}" in raw:
+                start = raw.find("{")
+                end = raw.rfind("}")
+                if start < end:
+                    raw = raw[start : end + 1].strip()
             try:
                 value = json.loads(raw)
                 validate(value, schema)
                 if "reportMarkdown" in properties:
-                    inspected = [
-                        s
-                        for s in self.sources
-                        if s.get("inspection_status") == "inspected"
-                    ]
 
                     def citation(match):
                         index = int(match.group(1)) - 1
-                        if not 0 <= index < len(inspected):
+                        if not 0 <= index < len(inspected_sources):
                             raise ValueError(
-                                "Report referenced an unknown source number."
+                                f"Report referenced an unknown source number [{index + 1}]; only [1]..[{max_cite}] exist."
                             )
-                        return f"[{index + 1}]({inspected[index]['url']})"
+                        return f"[{index + 1}]({inspected_sources[index]['url']})"
 
                     value["reportMarkdown"] = re.sub(
-                        r"\[(\d+)\](?!\()", citation, value["reportMarkdown"]
+                        r"(?<![A-Za-z0-9_])\[(\d+)\](?!\()",
+                        citation,
+                        value["reportMarkdown"],
                     )
                     _validated_report(value["reportMarkdown"], self.sources)
                 return value
             except Exception as exc:
-                # One repair attempt; never substitute another provider/model.
-                if attempt:
+                # Bounded repair attempts; never substitute another provider/model.
+                if attempt >= 2:
                     raise ValueError(
                         "Selected model did not return valid, source-checked structured research output ("
                         + type(exc).__name__
                         + ")."
                     ) from exc
+                cite_hint = (
+                    f"ONLY [1] through [{max_cite}] are valid citations — remove or replace any citation >= [{max_cite + 1}]. "
+                    if max_cite
+                    else "No inspected sources are available; do not use numbered citations. "
+                )
                 prompt = (
-                    str(params.get("prompt", ""))[:10000]
-                    + "\nReturn complete valid JSON matching the required schema. Cite only these inspected source URLs:\n"
-                    + "\n".join(
-                        source["url"]
-                        for source in self.sources
-                        if source.get("inspection_status") == "inspected"
-                    )
+                    f"CORRECTION REQUIRED: Previous output failed validation ({exc}). {cite_hint}"
+                    "Return complete valid JSON matching the required schema.\n\n"
+                    + (f"Inspected source URLs:\n{numbered_sources}\n\n" if numbered_sources else "")
+                    + str(params.get("prompt", ""))[:10000]
                 )
         raise ValueError("Structured research output unavailable.")
 
@@ -444,7 +544,7 @@ class _ResearchPorts:
                         asyncio.to_thread(function, query), self.cancel, 30
                     )
                     for citation in citations:
-                        passage = citation.get("snippet", "")
+                        passage = citation.get("content") or citation.get("snippet", "")
                         if passage:
                             discovered.append(
                                 {
@@ -493,13 +593,18 @@ class _ResearchPorts:
                     self.state["errors"].append(
                         {"operation": "web_search", "error": redact(exc)[:300]}
                     )
+        is_deep = self.mode in {"deep", "academic", "combined"}
+        max_sources = 48 if is_deep else 24
+        inspect_limit = 6 if is_deep else 3
+        return_limit = 8 if is_deep else 5
+        discovered = _rank_discovered_sources(discovered)
         known = {source["url"]: source for source in self.sources}
         selected = []
         for source in discovered:
             url = source.get("url")
             if not isinstance(url, str) or not url:
                 continue
-            if url not in known and len(self.sources) < 24:
+            if url not in known and len(self.sources) < max_sources:
                 source["research_question"] = query
                 source.setdefault("title", url)
                 source.setdefault("snippet", "")
@@ -508,9 +613,11 @@ class _ResearchPorts:
             if url in known and known[url] not in selected:
                 selected.append(known[url])
         self.persist()
-        for source in [item for item in selected if not item.get("inspection_status")][
-            :3
-        ]:
+        to_inspect = [
+            item for item in selected if not item.get("inspection_status")
+        ][:inspect_limit]
+
+        async def _inspect_one(source: dict[str, Any]) -> None:
             try:
                 source.update(
                     await await_cancellable(
@@ -525,6 +632,9 @@ class _ResearchPorts:
                 source.update(
                     inspection_status="unavailable", inspection_error=redact(exc)[:300]
                 )
+
+        if to_inspect:
+            await asyncio.gather(*(_inspect_one(s) for s in to_inspect))
             self.persist()
         # The upstream engine receives actual inspected text, never discovery
         # snippets masquerading as original content.
@@ -537,7 +647,7 @@ class _ResearchPorts:
                 }
                 for source in selected
                 if source.get("inspection_status") == "inspected"
-            ][:5]
+            ][:return_limit]
         }
         if not result["data"]:
             raise ValueError(
@@ -555,6 +665,7 @@ async def run_deep_research(
     provider_id: str | None = None,
     model_id: str | None = None,
     allow_private_cloud: bool = False,
+    run_id: str | None = None,
 ) -> dict[str, Any]:
     if (
         mode not in {"standard", "deep", "academic", "local", "combined"}
@@ -563,18 +674,20 @@ async def run_deep_research(
     ):
         raise ValueError("Invalid research mode or query.")
     depth = 1 if mode == "standard" else max(1, min(int(max_iterations), 4))
-    run_id, now, cancel = (
-        str(uuid.uuid4()),
+    created_here = run_id is None
+    run_id = run_id or str(uuid.uuid4())
+    now, cancel = (
         datetime.now(timezone.utc).isoformat(),
         asyncio.Event(),
     )
     _research_cancel_events[run_id] = cancel
     _research_cancel_loops[run_id] = asyncio.get_running_loop()
-    with get_conn() as connection:
-        connection.execute(
-            "INSERT INTO research_runs(id,thread_id,query,mode,status,created_at,updated_at) VALUES(?,?,?,?, 'running',?,?)",
-            (run_id, thread_id, query, mode, now, now),
-        )
+    if created_here:
+        with get_conn() as connection:
+            connection.execute(
+                "INSERT INTO research_runs(id,thread_id,query,mode,status,created_at,updated_at) VALUES(?,?,?,?, 'running',?,?)",
+                (run_id, thread_id, query, mode, now, now),
+            )
     ports = None
     try:
         ports = _ResearchPorts(
@@ -590,7 +703,7 @@ async def run_deep_research(
         )
         ports.persist()
         result = await run_upstream_research(
-            {"query": query, "breadth": 2, "depth": depth},
+            {"query": query, "breadth": 3 if mode == "deep" else 2, "depth": depth},
             ports.request,
             ports.event,
             cancel,
@@ -631,10 +744,86 @@ async def run_deep_research(
             ports.state["errors"].append(
                 {"operation": "engine", "error": redact(exc)[:400]}
             )
-            ports.persist("failed")
+            error_lines = "\n".join(
+                f"- **{e.get('operation', 'error')}**: {e.get('error', '')}"
+                for e in ports.state["errors"]
+            )
+            failure_report = "## Research failed\n" + (error_lines or redact(exc))
+            if ports.state["learnings"]:
+                failure_report += "\n\n## Retained learnings\n" + "\n".join(
+                    "- " + item for item in ports.state["learnings"]
+                )
+            ports.persist("failed", failure_report)
         else:
             _checkpoint(run_id, [], [], "failed", "Research failed: " + redact(exc))
     finally:
         _research_cancel_events.pop(run_id, None)
         _research_cancel_loops.pop(run_id, None)
     return get_research_run(run_id) or {"id": run_id, "status": "failed"}
+
+
+def start_deep_research(
+    query: str,
+    mode: str = "standard",
+    model_choice: str = "2",
+    max_iterations: int = 2,
+    thread_id: str = "",
+    provider_id: str | None = None,
+    model_id: str | None = None,
+    allow_private_cloud: bool = False,
+) -> dict[str, Any]:
+    if (
+        mode not in {"standard", "deep", "academic", "local", "combined"}
+        or not query.strip()
+        or len(query) > 20000
+    ):
+        raise ValueError("Invalid research mode or query.")
+    depth = 1 if mode == "standard" else max(1, min(int(max_iterations), 4))
+    run_id = str(uuid.uuid4())
+    now = datetime.now(timezone.utc).isoformat()
+    initial_plan = {
+        "queries": [],
+        "engine": {"name": ENGINE_NAME, "commit": ENGINE_COMMIT},
+        "state": {
+            "stage": "starting",
+            "depth": depth,
+            "breadth": 3 if mode == "deep" else 2,
+            "search_count": 0,
+            "max_searches": 16 if mode in {"deep", "academic", "combined"} else 8,
+            "learnings": [],
+            "errors": [],
+            "provider_id": provider_id,
+            "model_id": model_id,
+            "model_choice": model_choice,
+            "allow_private_cloud": allow_private_cloud,
+        },
+    }
+    with get_conn() as connection:
+        connection.execute(
+            "INSERT INTO research_runs(id,thread_id,query,mode,status,plan_json,sources_json,report_md,created_at,updated_at) VALUES(?,?,?,?, 'running',?,?,?,?,?)",
+            (
+                run_id,
+                thread_id,
+                query,
+                mode,
+                json.dumps(initial_plan),
+                "[]",
+                "",
+                now,
+                now,
+            ),
+        )
+    asyncio.create_task(
+        run_deep_research(
+            query=query,
+            mode=mode,
+            model_choice=model_choice,
+            max_iterations=depth,
+            thread_id=thread_id,
+            provider_id=provider_id,
+            model_id=model_id,
+            allow_private_cloud=allow_private_cloud,
+            run_id=run_id,
+        )
+    )
+    return get_research_run(run_id) or {"id": run_id, "status": "running"}

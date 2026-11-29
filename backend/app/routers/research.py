@@ -10,6 +10,7 @@ from ..services.research_service import (
     get_research_run,
     list_research_runs,
     run_deep_research,
+    start_deep_research,
 )
 
 router = APIRouter(prefix="/api/research", tags=["research"])
@@ -37,6 +38,23 @@ def api_get_research(run_id: str):
     if not run:
         raise HTTPException(status_code=404, detail="Research run not found")
     return run
+
+
+@router.post("/start")
+async def api_start_research(body: ResearchStartRequest):
+    try:
+        return start_deep_research(
+            query=body.query,
+            mode=body.mode,
+            model_choice=body.model_choice,
+            max_iterations=min(max(body.max_iterations, 1), 4),
+            thread_id=body.thread_id,
+            provider_id=body.provider_id,
+            model_id=body.model_id,
+            allow_private_cloud=body.allow_private_cloud,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @router.post("/run")

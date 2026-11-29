@@ -145,14 +145,14 @@ export function VaultPanel() {
       {/* Literature Ingest */}
       <div className="card" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 8, fontWeight: 600 }}>
-          <BookOpen size={17} color="#facc15" /> Literature & Books (PDF / TXT)
+          <BookOpen size={17} color="#facc15" /> Literature & Books (PDF / EPUB / MD / TXT)
         </div>
         <label className="btn" style={{ width: "fit-content" }}>
-          <Upload size={14} /> {busy === "books" ? "Uploading & Indexing…" : "Select PDF/TXT Files"}
+          <Upload size={14} /> {busy === "books" ? "Uploading & Indexing…" : "Select PDF/EPUB/TXT Files"}
           <input
             type="file"
             multiple
-            accept=".pdf,.txt"
+            accept=".pdf,.epub,.md,.txt"
             style={{ display: "none" }}
             disabled={busy === "books"}
             onChange={(e) => handleUploadBooks(e.target.files)}

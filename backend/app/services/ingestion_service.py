@@ -120,11 +120,11 @@ def _load_document(path: Path):
     from langchain_core.documents import Document
 
     digest = hashlib.sha256(path.read_bytes()).hexdigest()
-    if path.suffix.lower() == ".pdf":
+    if path.suffix.lower() in {".pdf", ".epub"}:
         import fitz
 
         with fitz.open(path) as pdf:
-            if pdf.needs_pass:
+            if getattr(pdf, "needs_pass", False):
                 raise ValueError(
                     "Encrypted PDF requires a supported decryption workflow."
                 )
@@ -304,7 +304,7 @@ def ingest_literature_files(
     for filename, raw in files:
         if cancel_event and cancel_event.is_set():
             raise RunCancelled()
-        if Path(filename).suffix.lower() not in {".pdf", ".txt", ".md"}:
+        if Path(filename).suffix.lower() not in {".pdf", ".epub", ".txt", ".md"}:
             raise ValueError("Unsupported literature format.")
         path = _save_original(BOOKS_DIR, filename, raw)
         saved.append(path.name)
