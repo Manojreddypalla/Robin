@@ -1,5 +1,6 @@
 from __future__ import annotations
 import asyncio
+import json
 from unittest.mock import AsyncMock, patch
 from tests.support import IsolatedRobinTestCase
 from backend.app.services import research_service as research
@@ -47,14 +48,31 @@ class ResearchTests(IsolatedRobinTestCase):
         }
 
         async def stream(*args, **kwargs):
-            yield "Verified [Source](https://example.com/source)"
+            yield json.dumps(
+                {"reportMarkdown": "Verified [Source](https://example.com/source)"}
+            )
+
+        async def structured(messages, **kwargs):
+            if '"queries"' in messages[0].content:
+                return json.dumps(
+                    {
+                        "queries": [
+                            {"query": "question", "researchGoal": "verify source"}
+                        ]
+                    }
+                )
+            return json.dumps(
+                {
+                    "learnings": ["Original source verified."],
+                    "followUpQuestions": ["What remains?"],
+                }
+            )
 
         with (
             patch.object(
                 research,
                 "invoke_utility_llm",
-                new_callable=AsyncMock,
-                return_value="question",
+                new=structured,
             ),
             patch.object(research, "_search_wikipedia", return_value=[source]),
             patch.object(research, "tool_web_search", return_value=("", [])),

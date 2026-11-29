@@ -23,6 +23,7 @@ class ResearchStartRequest(BaseModel):
     thread_id: str = ""
     provider_id: str | None = None
     model_id: str | None = None
+    allow_private_cloud: bool = False
 
 
 @router.get("")
@@ -48,6 +49,7 @@ async def api_run_research(body: ResearchStartRequest):
         thread_id=body.thread_id,
         provider_id=body.provider_id,
         model_id=body.model_id,
+        allow_private_cloud=body.allow_private_cloud,
     )
 
 

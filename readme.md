@@ -6,7 +6,7 @@ Development continues in the full application on `codex/robin-integrated-rebuild
 
 ## Run locally on Windows
 
-Use Python 3.11 and Node.js 20 or newer. From the repository root:
+Use Python 3.11 and Node.js 22 or newer. From the repository root:
 
 ```powershell
 python -m venv venv
@@ -14,6 +14,9 @@ python -m venv venv
 Copy-Item .env.example .env
 Push-Location frontend
 npm ci
+Pop-Location
+Push-Location backend/research_engine
+npm ci --ignore-scripts
 Pop-Location
 .\start.ps1
 ```
@@ -60,6 +63,7 @@ Install `requirements-dev.txt` for `ruff check backend cli tests scripts migrati
 - [Architecture](docs/ARCHITECTURE.md): runtime boundaries and storage behavior.
 - [Database migration](docs/DATABASE_DESIGN.md): optional PostgreSQL setup, reconciliation and rollback.
 - [Provider architecture](docs/PROVIDER_ARCHITECTURE.md): selection, discovery and secret handling.
+- [Open-source research engine](docs/research/DEEP_RESEARCH_ENGINE_EVALUATION.md): pinned dzhng/deep-research code, Robin adapters and evaluated alternatives.
 - [User guide](docs/USER_GUIDE.md) and [CLI guide](docs/CLI_GUIDE.md).
 - [Third-party notices](docs/THIRD_PARTY_NOTICES.md).
 

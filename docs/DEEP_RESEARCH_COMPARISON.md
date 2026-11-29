@@ -1,5 +1,7 @@
 # Deep Research — Upstream Architecture Comparison
 
+Superseded for implementation decisions by [the pinned source evaluation and actual dzhng integration](research/DEEP_RESEARCH_ENGINE_EVALUATION.md). The material below remains historical design context.
+
 Historical design notes, not a completed upstream benchmark or proof of feature adoption. The internal reliability pass verified source inspection and citation/provider boundaries in Robin itself; it did not re-evaluate these upstream repositories. Optional integrations listed below require implementation and acceptance checks before being advertised as available.
 
 Date: 2026-11-29

@@ -43,6 +43,7 @@ workspace/
 # 🔹 Frontend
 frontend/node_modules/
 frontend/dist/
+backend/research_engine/node_modules/
 *.tsbuildinfo
 .ruff_cache/
 .pytest_cache/
@@ -61,6 +62,7 @@ repos/
 /progress.md
 /PROGRESS.md
 /FUTURE_CHANGES.md
+/ANTIGRAVITY_HANDOFF.md
 /docs/AGENT_HANDOFF.md
 /docs/PROGRESS.md
 /docs/REBUILD_PLAN.md

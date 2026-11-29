@@ -30,6 +30,10 @@ Developer edits require a reviewed diff with an expected source hash, rechecked 
 
 Both stdio and streamable HTTP MCP connections require a recorded approval. The official SDK negotiates tools, resources and prompts. Capability discovery and tool calls have bounds; tool calls validate arguments against the advertised schema. The existing reference server is a compatibility component, not the future separate MCP server product.
 
+## Open-source research
+
+The research endpoint runs the pinned dzhng/deep-research TypeScript recursion and report writer through a private Node worker. Robin supplies model and inspected-source ports, selected-provider handling, estimated context budgets, private-source controls, persistent progress/learnings and cancellation. No Firecrawl key or separate research UI is required. The former custom Python loop is replaced; missing engine dependencies are explicit failures. Existing research history remains readable. See [the evaluated integration](research/DEEP_RESEARCH_ENGINE_EVALUATION.md).
+
 ## Originals, indexing and caches
 
 Uploaded originals are published atomically without overwriting a different existing file. Repeated identical ingestion produces stable chunk identifiers. Changed originals invalidate file-stat-based catalog/text caches; repository result caches have a byte limit, full-query keys, a short TTL and source-stat revalidation. PDF image/text caches also have byte and entry caps.

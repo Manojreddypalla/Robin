@@ -1,0 +1,22 @@
+{
+  "repository": "https://github.com/dzhng/deep-research",
+  "commit": "1f8f3e285bbc23e80b98a66a64effab9069f3ad4",
+  "license": "MIT",
+  "files": {
+    "deep-research.ts": {
+      "upstream_path": "src/deep-research.ts",
+      "upstream_sha256": "4232dffeba3c8e4449632da429fe3d99d6b90d66cc8200beda1e6cbda88fd204",
+      "adaptations": [
+        "Route search and structured-model calls through Robin ports",
+        "Disable unbounded upstream stdout logging",
+        "Retain parent learnings and visited URLs on branch failure"
+      ]
+    },
+    "prompt.ts": {
+      "upstream_path": "src/prompt.ts",
+      "upstream_sha256": "1ce5ae2081a710cad5a6a1ae2b850654ebe07c886b8ee0cc48a11454f66f3608",
+      "adaptations": []
+    }
+  },
+  "note": "The exported upstream deepResearch recursion, query generation, result extraction and report writer execute in the Node worker; this is not a reimplementation in Python."
+}
