@@ -1,0 +1,2 @@
+# Install after requirements.txt; tests use Python's unittest runner.
+ruff==0.15.0

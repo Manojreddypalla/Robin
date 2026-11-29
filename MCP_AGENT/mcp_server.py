@@ -7,7 +7,7 @@ import requests
 from pathlib import Path
 from dotenv import load_dotenv
 from mcp.server.fastmcp import FastMCP
-from pathlib import Path
+
 load_dotenv(dotenv_path=Path(__file__).parent.parent / ".env")
 
 mcp = FastMCP("Robin-MCP-Server")
@@ -46,14 +46,47 @@ def extract_article_text(url: str) -> str:
 
 
 # ============================================================
-# FILE SYSTEM TOOLS
+# FILE SYSTEM TOOLS (Sandboxed)
 # ============================================================
+
+_ROOT_DIR = Path(__file__).resolve().parent.parent
+_WORKSPACE_DIR = (_ROOT_DIR / "workspace").resolve()
+_REPOS_DIR = (_ROOT_DIR / "repos").resolve()
+_BOOKS_DIR = (_ROOT_DIR / "books").resolve()
+_BLOCKED_NAMES = {".env", ".git", "id_rsa", "id_ed25519"}
+
+
+def _safe_read_path(raw_path: str) -> Path:
+    _WORKSPACE_DIR.mkdir(parents=True, exist_ok=True)
+    rel = (raw_path or ".").strip()
+    if rel in ("", "."):
+        return _WORKSPACE_DIR
+    cand = Path(rel)
+    resolved = cand.resolve() if cand.is_absolute() else (_WORKSPACE_DIR / cand).resolve()
+    allowed = [_WORKSPACE_DIR, _REPOS_DIR, _BOOKS_DIR]
+    if not any(resolved == r or r in resolved.parents for r in allowed):
+        raise PermissionError(f"Access denied outside workspace/repos/books: {raw_path}")
+    if any(part.lower() in _BLOCKED_NAMES for part in resolved.parts):
+        raise PermissionError(f"Access denied to protected path: {raw_path}")
+    return resolved
+
+
+def _safe_write_path(raw_path: str) -> Path:
+    _WORKSPACE_DIR.mkdir(parents=True, exist_ok=True)
+    cand = Path((raw_path or "").strip())
+    resolved = cand.resolve() if cand.is_absolute() else (_WORKSPACE_DIR / cand).resolve()
+    if resolved != _WORKSPACE_DIR and _WORKSPACE_DIR not in resolved.parents:
+        raise PermissionError(f"Write denied outside workspace/: {raw_path}")
+    if any(part.lower() in _BLOCKED_NAMES for part in resolved.parts):
+        raise PermissionError(f"Write denied to protected path: {raw_path}")
+    return resolved
+
 
 @mcp.tool()
 def list_directory(path: str = ".") -> str:
-    """List files and folders at the given path."""
+    """List files and folders inside workspace/repos/books."""
     try:
-        p = Path(path).resolve()
+        p = _safe_read_path(path)
         if not p.exists():
             return f"❌ Path does not exist: {path}"
         items = os.listdir(p)
@@ -64,9 +97,9 @@ def list_directory(path: str = ".") -> str:
 
 @mcp.tool()
 def read_file(path: str) -> str:
-    """Read and return the content of a file."""
+    """Read and return the content of a file inside workspace/repos/books."""
     try:
-        p = Path(path).resolve()
+        p = _safe_read_path(path)
         if not p.exists():
             return f"❌ File not found: {path}"
         return p.read_text(encoding="utf-8", errors="ignore")
@@ -76,9 +109,9 @@ def read_file(path: str) -> str:
 
 @mcp.tool()
 def write_file(path: str, content: str) -> str:
-    """Write content to a file, creating parent directories if needed."""
+    """Write content to a file inside workspace/, creating parent directories if needed."""
     try:
-        p = Path(path).resolve()
+        p = _safe_write_path(path)
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(content, encoding="utf-8")
         return f"✅ Written: {p}"
@@ -262,8 +295,8 @@ def search_news(query: str, days_back: int = 3) -> str:
     if not NEWS_API_KEY:
         return "❌ NEWS_API_KEY not set in .env"
 
-    from datetime import datetime, timedelta
-    date_from = (datetime.utcnow() - timedelta(days=days_back)).strftime("%Y-%m-%d")
+    from datetime import datetime, timedelta, timezone
+    date_from = (datetime.now(timezone.utc) - timedelta(days=days_back)).strftime("%Y-%m-%d")
 
     print(f"🔍 [NEWS SEARCH] '{query}' last {days_back}d", file=sys.stderr)
 
@@ -328,11 +361,12 @@ def speak(text: str) -> str:
 
 @mcp.tool()
 def run_command(command: str) -> str:
-    """Execute a shell command and return output."""
+    """Execute a shell command inside workspace/ and return output."""
     try:
         import subprocess
+        _WORKSPACE_DIR.mkdir(parents=True, exist_ok=True)
         result = subprocess.run(
-            command, shell=True, capture_output=True, text=True, timeout=20
+            command, shell=True, cwd=str(_WORKSPACE_DIR), capture_output=True, text=True, timeout=20
         )
         output = result.stdout.strip()
         error  = result.stderr.strip()

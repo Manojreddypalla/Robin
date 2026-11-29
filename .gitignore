@@ -11,6 +11,8 @@ env/
 
 # 🔹 Environment files
 .env
+.env.*
+!.env.example
 
 # 🔹 VS Code
 .vscode/
@@ -37,3 +39,42 @@ workspace/
 
 # 🔹 Build / cache
 .cache/
+
+# 🔹 Frontend
+frontend/node_modules/
+frontend/dist/
+*.tsbuildinfo
+.ruff_cache/
+.pytest_cache/
+.vs/
+.rebuild/
+repos/
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+
+# Local agent instructions, handoffs, plans and progress
+/AGENTS.md
+/AGENT.md
+/agent.md
+/progress.md
+/PROGRESS.md
+/docs/AGENT_HANDOFF.md
+/docs/PROGRESS.md
+/docs/REBUILD_PLAN.md
+/docs/REBUILD_DIRECTIVE.md
+/docs/CURRENT_STATE_AUDIT.md
+/docs/FEATURE_INVENTORY_AND_PLAN.md
+/docs/PHASE_2_PLAN.md
+/docs/IMPLEMENTATION_PLAN.md
+/MEMORY_SAVE_FIX.md
+/PERFORMANCE_FIX_SUMMARY.md
+/PERFORMANCE_OPTIMIZATIONS.md
+
+# Historical runtime output and personal research notes
+/versions/robin2.0/output.txt
+/versions/robin2.0/mm.txt
+/versions/robin2.0/summery
+/versions/robin2.0/summery.txt
+/versions/robin2.0/summery.tex

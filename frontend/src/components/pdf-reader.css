@@ -1,0 +1,5 @@
+.robin-pdf-page{position:relative;flex-shrink:0;background:#fff;box-shadow:0 3px 16px #0005}
+.robin-pdf-page canvas{display:block}
+.robin-pdf-page .textLayer{position:absolute;inset:0;overflow:hidden;opacity:1}
+.pdf-page-placeholder{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#606773;font-size:13px;pointer-events:none}
+.pdf-evidence-highlight{position:absolute;background:rgba(250,204,21,.32);border-bottom:1px solid #c49a00;pointer-events:none;z-index:3}

@@ -1,350 +1,68 @@
+# Robin
 
+Robin is a local-first AI application with a FastAPI backend, a React/TypeScript interface, and a native Python CLI. Its existing workspaces cover chat, PDF books, repository inspection, research, ingestion, memory, model providers, MCP clients, external CLI agents, tools, and settings.
 
----
+Development continues in the full application on `codex/robin-integrated-rebuild`. The backend reliability changes preserve the existing interface. The separate experimental application is not the default launch target.
 
-# 🧠 Robin 2.0 — AI Archaeologist Agent
+## Run locally on Windows
 
-![Architecture](https://chatgpt.com/c/architecture.png)
+Use Python 3.11 and Node.js 20 or newer. From the repository root:
 
-Robin 2.0 is a **multi-agent AI system with persistent memory, vector search, tool execution, and hybrid LLM routing**, designed to act as a personal AI researcher, code archaeologist, and autonomous assistant.
+```powershell
+python -m venv venv
+.\venv\Scripts\python.exe -m pip install -r requirements.txt
+Copy-Item .env.example .env
+Push-Location frontend
+npm ci
+Pop-Location
+.\start.ps1
+```
 
-It combines:
+Configure provider endpoints and models in Settings. Cloud providers require valid credentials. Local generation requires a running Ollama or another supported local endpoint and an installed model. Robin reports unavailable selected providers rather than silently substituting another model.
 
-- Local LLMs (Llama3, Qwen, Mistral via Ollama)
-- Cloud LLM (Gemini with automatic key rotation)
-- Vector databases (Qdrant)
-- Persistent memory (Mem0 + MongoDB)
-- Tool execution (MCP protocol)
-- Multi-agent orchestration (LangGraph)
+The app runs at [localhost:5173](http://127.0.0.1:5173); API documentation is at [localhost:8000/docs](http://127.0.0.1:8000/docs). Use `.\stop.ps1` to stop it. Launch services only once; the frontend uses a strict port to avoid opening a second application on an unexpected port.
 
----
+SQLite stores application records by default. Optional Qdrant, MongoDB and Neo4j services retain compatibility with existing installations. The checked-in Docker Compose configuration describes legacy services; review its development credentials before using it outside a private local environment.
 
-# 🚀 Core Features
+## Code layout
 
-## 1. Multi-Agent Architecture
-
-Robin is composed of specialized agents:
-
-| Agent | Role |
+| Path | Purpose |
 | --- | --- |
-| Router | Classifies intent |
-| Query Rewriter | Optimizes queries for vector search |
-| Repo Search | Searches code knowledge vault |
-| Book Search | Searches literature vault |
-| Personal Search | Searches personal memory |
-| Specialist | Executes tools via MCP |
-| Oracle | Final reasoning and response |
+| `backend/app/routers/` | Existing REST and streaming API contracts |
+| `backend/app/services/` | Chat, retrieval, ingestion, jobs, research, providers and developer workflows |
+| `backend/app/core/` | Configuration, transactions, cancellation, execution bounds and credentials |
+| `backend/app/persistence/`, `migrations/` | Optional PostgreSQL adapter and versioned schema |
+| `frontend/` | Existing React interface and PDF.js reader |
+| `cli/`, `robin.ps1` | Native CLI sharing backend services |
+| `tests/` | Isolated API, cancellation, ingestion, MCP and PostgreSQL regression checks |
+| `MCP_AGENT/` | Existing reference MCP server used by compatibility tests |
+| `versions/robin2.0/` | Preserved legacy source; excluded runtime output stays local |
 
----
+Books, cloned repositories, credentials, databases, logs, experiment files and local agent/progress notes are excluded from new commits. Local instructions and progress are maintained separately from published product documentation.
 
-## 2. Persistent Memory
+## Validate
 
-Robin remembers:
-
-- Conversations
-- Learned facts
-- Personal information
-- Ingested documents
-
-Using:
-
-- Mem0
-- Qdrant vector database
-- MongoDB checkpointing
-
----
-
-## 3. Hybrid Model System
-
-Robin dynamically uses:
-
-Local models (Ollama):
-
-- Llama 3.1 (Oracle)
-- Qwen 2.5 (Router, Rewriter, Specialist)
-- Mistral (Fallback)
-
-Cloud model:
-
-- Gemini 2.5 Flash (Oracle cloud mode)
-
-Supports:
-
-- Automatic fallback
-- Automatic key rotation
-
----
-
-## 4. Knowledge Vault (RAG System)
-
-Robin has three vector knowledge bases:
-
-```
-robin_knowledge   → Code repositories
-robin_literature  → Books & research papers
-robin_memories    → Personal memory
+```powershell
+$env:OPENBLAS_NUM_THREADS = '1'
+$env:OMP_NUM_THREADS = '1'
+.\venv\Scripts\python.exe -B -m unittest discover -s tests -v
+Push-Location frontend
+npm run build
+Pop-Location
 ```
 
-Supports ingestion of:
+Live PostgreSQL tests are opt-in: install `requirements-postgres.txt` and set `ROBIN_TEST_POSTGRES_URL` to a disposable local PostgreSQL/pgvector server on port 5544. They create and remove their own test databases. Do not point them at an application database.
 
-- PDF
-- TXT
-- Markdown
-- Git repositories
+Install `requirements-dev.txt` for `ruff check backend cli tests scripts migrations --select F,E9` and `ruff format --check backend cli tests scripts migrations`.
 
----
+## Documentation and current limits
 
-## 5. Tool Execution via MCP
+- [Architecture](docs/ARCHITECTURE.md): runtime boundaries and storage behavior.
+- [Database migration](docs/DATABASE_DESIGN.md): optional PostgreSQL setup, reconciliation and rollback.
+- [Provider architecture](docs/PROVIDER_ARCHITECTURE.md): selection, discovery and secret handling.
+- [User guide](docs/USER_GUIDE.md) and [CLI guide](docs/CLI_GUIDE.md).
+- [Third-party notices](docs/THIRD_PARTY_NOTICES.md).
 
-Robin can execute real actions using MCP tools:
+The PostgreSQL application adapter, source versions, full-text search and 768-dimensional vectors have integration tests. Existing Qdrant/MongoDB/Neo4j datasets have not been migrated into that backend, so the default installation has not been switched. Developer commands use reviewed actions and execution limits; they run with the current user's OS permissions. Model capability labels remain inferred, and the complete production directive still has outstanding acceptance work.
 
-Available tools:
-
-- File operations
-- Web search
-- News retrieval
-- Text-to-speech
-- Directory management
-
-Example:
-
-```
-Create files
-Search internet
-Read code
-Speak responses
-```
-
----
-
-# 🏗️ System Architecture
-
-Flow:
-
-```
-User Input
-   ↓
-Router (Qwen)
-   ↓
-Query Rewriter
-   ↓
-Specialized Search / Specialist Tool Agent
-   ↓
-Oracle (Llama3 / Gemini)
-   ↓
-Response
-   ↓
-Memory Storage
-```
-
----
-
-# 🧩 Tech Stack
-
-## Core Frameworks
-
-- LangGraph
-- LangChain
-- MCP Protocol
-- Mem0 Memory Engine
-
-## Models
-
-- Ollama (Llama3, Qwen2.5, Mistral)
-- Google Gemini
-
-## Databases
-
-- Qdrant (Vector DB)
-- MongoDB (Checkpoint memory)
-
-## Tools
-
-- Python
-- FastMCP
-- PyPDFLoader
-- DirectoryLoader
-
----
-
-# 📂 Project Structure
-
-```
-Robin/
-│
-├── main.py                 # Main chat interface
-├── graph.py                # LangGraph workflow
-├── nodes.py                # Agent logic
-├── prompts.py              # System prompts
-├── config.py               # Configuration
-│
-├── database.py             # Qdrant setup
-├── memory_engine.py       # Mem0 integration
-│
-├── ingest_engine.py       # Repo ingestion
-├── ingest_books.py        # Literature ingestion
-├── direct_memory_ingest.py # Personal memory ingest
-│
-├── mcp_bridge.py          # MCP tool bridge
-├── mcp_server.py          # MCP tool server
-│
-└── data/
-```
-
----
-
-# ⚙️ Installation
-
-## 1. Install dependencies
-
-```
-pip install langchain langgraph qdrant-client mem0 ollama pymongo feedparser python-dotenv
-```
-
----
-
-## 2. Install and start Ollama
-
-```
-ollama pull llama3.1:8b
-ollama pull qwen2.5:7b
-ollama pull mistral
-ollama pull nomic-embed-text
-```
-
-Run Ollama:
-
-```
-ollama serve
-```
-
----
-
-## 3. Start Qdrant
-
-Docker:
-
-```
-docker run -p 6333:6333 qdrant/qdrant
-```
-
----
-
-## 4. Start MongoDB
-
-```
-mongod
-```
-
----
-
-# ▶️ Running Robin
-
-```
-python main.py
-```
-
-Choose model:
-
-```
-[1] Local Llama3
-[2] Gemini Cloud
-```
-
----
-
-# 📚 Ingest Knowledge
-
-## Ingest code
-
-```
-python ingest_engine.py
-```
-
-## Ingest books
-
-```
-python ingest_books.py
-```
-
-## Ingest personal memory
-
-```
-python direct_memory_ingest.py
-```
-
----
-
-# 🔧 MCP Tool Usage Examples
-
-Example commands Robin can execute:
-
-```
-Create file hello.txt
-Search latest AI news
-Read directory contents
-Speak hello world
-```
-
----
-
-# 🧠 Memory System
-
-Robin automatically remembers:
-
-```
-User facts
-Technical discussions
-Learned knowledge
-Personal context
-```
-
-Stored in:
-
-```
-Qdrant + Mem0
-MongoDB checkpoints
-```
-
----
-
-# ⚡ Performance Features
-
-- GPU accelerated inference (RTX 4060)
-- Fully local inference capability
-- Cloud fallback support
-- Persistent conversational memory
-- Async streaming responses
-
----
-
-# 🎯 Use Cases
-
-Robin can act as:
-
-- AI Research Assistant
-- Codebase Analyst
-- Personal Knowledge Assistant
-- Autonomous Agent
-- DevOps assistant
-- Learning mentor
-
----
-
-# 🔮 Future Improvements
-
-Planned features:
-
-- Web UI
-- Autonomous task planning
-- Multi-agent collaboration
-- Vision support
-- Autonomous coding
-
----
-
-# 👤 Author
-
-Manoj Reddy Palla
-
-AI Engineer | Systems Developer | Research-Focused Builder
+The dependency manifest retains historical packages and has not been verified by a fresh-environment installation. Keep obsolete third-party Python CLI environments separate: the old PyPI `gemini-cli` package pins a deprecated SDK/protobuf combination incompatible with the memory runtime. External CLI discovery is not proof of compatibility.

@@ -1,0 +1,1175 @@
+{
+  "threads": {
+    "columns": [
+      [
+        0,
+        "id",
+        "TEXT",
+        0,
+        null,
+        1
+      ],
+      [
+        1,
+        "title",
+        "TEXT",
+        1,
+        null,
+        0
+      ],
+      [
+        2,
+        "model_choice",
+        "TEXT",
+        1,
+        "'2'",
+        0
+      ],
+      [
+        3,
+        "created_at",
+        "TEXT",
+        1,
+        null,
+        0
+      ],
+      [
+        4,
+        "updated_at",
+        "TEXT",
+        1,
+        null,
+        0
+      ],
+      [
+        5,
+        "temporary",
+        "INTEGER",
+        1,
+        "0",
+        0
+      ],
+      [
+        6,
+        "provider_id",
+        "TEXT",
+        0,
+        null,
+        0
+      ],
+      [
+        7,
+        "model_id",
+        "TEXT",
+        0,
+        null,
+        0
+      ]
+    ],
+    "foreign_keys": [],
+    "indexes": [
+      {
+        "name": "sqlite_autoindex_threads_1",
+        "unique": true,
+        "columns": [
+          "id"
+        ],
+        "partial": false
+      }
+    ]
+  },
+  "messages": {
+    "columns": [
+      [
+        0,
+        "id",
+        "TEXT",
+        0,
+        null,
+        1
+      ],
+      [
+        1,
+        "thread_id",
+        "TEXT",
+        1,
+        null,
+        0
+      ],
+      [
+        2,
+        "role",
+        "TEXT",
+        1,
+        null,
+        0
+      ],
+      [
+        3,
+        "content",
+        "TEXT",
+        1,
+        null,
+        0
+      ],
+      [
+        4,
+        "citations_json",
+        "TEXT",
+        1,
+        "'[]'",
+        0
+      ],
+      [
+        5,
+        "pipeline_json",
+        "TEXT",
+        1,
+        "'[]'",
+        0
+      ],
+      [
+        6,
+        "attachments_json",
+        "TEXT",
+        1,
+        "'[]'",
+        0
+      ],
+      [
+        7,
+        "stopped",
+        "INTEGER",
+        1,
+        "0",
+        0
+      ],
+      [
+        8,
+        "created_at",
+        "TEXT",
+        1,
+        null,
+        0
+      ]
+    ],
+    "foreign_keys": [
+      [
+        0,
+        0,
+        "threads",
+        "thread_id",
+        "id",
+        "NO ACTION",
+        "CASCADE",
+        "NONE"
+      ]
+    ],
+    "indexes": [
+      {
+        "name": "idx_messages_thread_created",
+        "unique": false,
+        "columns": [
+          "thread_id",
+          "created_at"
+        ],
+        "partial": false
+      },
+      {
+        "name": "sqlite_autoindex_messages_1",
+        "unique": true,
+        "columns": [
+          "id"
+        ],
+        "partial": false
+      }
+    ]
+  },
+  "memories": {
+    "columns": [
+      [
+        0,
+        "id",
+        "TEXT",
+        0,
+        null,
+        1
+      ],
+      [
+        1,
+        "user_id",
+        "TEXT",
+        1,
+        null,
+        0
+      ],
+      [
+        2,
+        "content",
+        "TEXT",
+        1,
+        null,
+        0
+      ],
+      [
+        3,
+        "source",
+        "TEXT",
+        1,
+        "'conversation'",
+        0
+      ],
+      [
+        4,
+        "synced_to_mem0",
+        "INTEGER",
+        1,
+        "0",
+        0
+      ],
+      [
+        5,
+        "created_at",
+        "TEXT",
+        1,
+        null,
+        0
+      ],
+      [
+        6,
+        "category",
+        "TEXT",
+        1,
+        "'episodic'",
+        0
+      ],
+      [
+        7,
+        "project_scope",
+        "TEXT",
+        1,
+        "'global'",
+        0
+      ],
+      [
+        8,
+        "content_hash",
+        "TEXT",
+        1,
+        "''",
+        0
+      ]
+    ],
+    "foreign_keys": [],
+    "indexes": [
+      {
+        "name": "idx_memories_dedup",
+        "unique": true,
+        "columns": [
+          "user_id",
+          "content_hash"
+        ],
+        "partial": true
+      },
+      {
+        "name": "idx_memories_category",
+        "unique": false,
+        "columns": [
+          "user_id",
+          "category",
+          "created_at"
+        ],
+        "partial": false
+      },
+      {
+        "name": "idx_memories_user_created",
+        "unique": false,
+        "columns": [
+          "user_id",
+          "created_at"
+        ],
+        "partial": false
+      },
+      {
+        "name": "sqlite_autoindex_memories_1",
+        "unique": true,
+        "columns": [
+          "id"
+        ],
+        "partial": false
+      }
+    ]
+  },
+  "pending_confirmations": {
+    "columns": [
+      [
+        0,
+        "id",
+        "TEXT",
+        0,
+        null,
+        1
+      ],
+      [
+        1,
+        "thread_id",
+        "TEXT",
+        1,
+        null,
+        0
+      ],
+      [
+        2,
+        "tool_name",
+        "TEXT",
+        1,
+        null,
+        0
+      ],
+      [
+        3,
+        "args_json",
+        "TEXT",
+        1,
+        null,
+        0
+      ],
+      [
+        4,
+        "summary",
+        "TEXT",
+        1,
+        null,
+        0
+      ],
+      [
+        5,
+        "status",
+        "TEXT",
+        1,
+        "'pending'",
+        0
+      ],
+      [
+        6,
+        "result_text",
+        "TEXT",
+        1,
+        "''",
+        0
+      ],
+      [
+        7,
+        "created_at",
+        "TEXT",
+        1,
+        null,
+        0
+      ]
+    ],
+    "foreign_keys": [],
+    "indexes": [
+      {
+        "name": "idx_confirmation_status",
+        "unique": false,
+        "columns": [
+          "status",
+          "created_at"
+        ],
+        "partial": false
+      },
+      {
+        "name": "sqlite_autoindex_pending_confirmations_1",
+        "unique": true,
+        "columns": [
+          "id"
+        ],
+        "partial": false
+      }
+    ]
+  },
+  "books_catalog": {
+    "columns": [
+      [
+        0,
+        "id",
+        "TEXT",
+        0,
+        null,
+        1
+      ],
+      [
+        1,
+        "title",
+        "TEXT",
+        1,
+        null,
+        0
+      ],
+      [
+        2,
+        "author",
+        "TEXT",
+        1,
+        "''",
+        0
+      ],
+      [
+        3,
+        "filename",
+        "TEXT",
+        1,
+        null,
+        0
+      ],
+      [
+        4,
+        "file_path",
+        "TEXT",
+        1,
+        null,
+        0
+      ],
+      [
+        5,
+        "content_hash",
+        "TEXT",
+        1,
+        "''",
+        0
+      ],
+      [
+        6,
+        "page_count",
+        "INTEGER",
+        1,
+        "0",
+        0
+      ],
+      [
+        7,
+        "toc_json",
+        "TEXT",
+        1,
+        "'[]'",
+        0
+      ],
+      [
+        8,
+        "status",
+        "TEXT",
+        1,
+        "'cataloged'",
+        0
+      ],
+      [
+        9,
+        "updated_at",
+        "TEXT",
+        1,
+        null,
+        0
+      ],
+      [
+        10,
+        "file_size",
+        "INTEGER",
+        1,
+        "0",
+        0
+      ],
+      [
+        11,
+        "mtime_ns",
+        "INTEGER",
+        1,
+        "0",
+        0
+      ]
+    ],
+    "foreign_keys": [],
+    "indexes": [
+      {
+        "name": "sqlite_autoindex_books_catalog_2",
+        "unique": true,
+        "columns": [
+          "file_path"
+        ],
+        "partial": false
+      },
+      {
+        "name": "sqlite_autoindex_books_catalog_1",
+        "unique": true,
+        "columns": [
+          "id"
+        ],
+        "partial": false
+      }
+    ]
+  },
+  "repos_catalog": {
+    "columns": [
+      [
+        0,
+        "id",
+        "TEXT",
+        0,
+        null,
+        1
+      ],
+      [
+        1,
+        "name",
+        "TEXT",
+        1,
+        null,
+        0
+      ],
+      [
+        2,
+        "origin_url",
+        "TEXT",
+        1,
+        "''",
+        0
+      ],
+      [
+        3,
+        "local_path",
+        "TEXT",
+        1,
+        null,
+        0
+      ],
+      [
+        4,
+        "branch",
+        "TEXT",
+        1,
+        "''",
+        0
+      ],
+      [
+        5,
+        "commit_sha",
+        "TEXT",
+        1,
+        "''",
+        0
+      ],
+      [
+        6,
+        "is_dirty",
+        "INTEGER",
+        1,
+        "0",
+        0
+      ],
+      [
+        7,
+        "languages_json",
+        "TEXT",
+        1,
+        "'{}'",
+        0
+      ],
+      [
+        8,
+        "status",
+        "TEXT",
+        1,
+        "'registered'",
+        0
+      ],
+      [
+        9,
+        "updated_at",
+        "TEXT",
+        1,
+        null,
+        0
+      ]
+    ],
+    "foreign_keys": [],
+    "indexes": [
+      {
+        "name": "sqlite_autoindex_repos_catalog_2",
+        "unique": true,
+        "columns": [
+          "local_path"
+        ],
+        "partial": false
+      },
+      {
+        "name": "sqlite_autoindex_repos_catalog_1",
+        "unique": true,
+        "columns": [
+          "id"
+        ],
+        "partial": false
+      }
+    ]
+  },
+  "research_runs": {
+    "columns": [
+      [
+        0,
+        "id",
+        "TEXT",
+        0,
+        null,
+        1
+      ],
+      [
+        1,
+        "thread_id",
+        "TEXT",
+        1,
+        "''",
+        0
+      ],
+      [
+        2,
+        "query",
+        "TEXT",
+        1,
+        null,
+        0
+      ],
+      [
+        3,
+        "mode",
+        "TEXT",
+        1,
+        "'standard'",
+        0
+      ],
+      [
+        4,
+        "status",
+        "TEXT",
+        1,
+        "'running'",
+        0
+      ],
+      [
+        5,
+        "plan_json",
+        "TEXT",
+        1,
+        "'[]'",
+        0
+      ],
+      [
+        6,
+        "sources_json",
+        "TEXT",
+        1,
+        "'[]'",
+        0
+      ],
+      [
+        7,
+        "report_md",
+        "TEXT",
+        1,
+        "''",
+        0
+      ],
+      [
+        8,
+        "created_at",
+        "TEXT",
+        1,
+        null,
+        0
+      ],
+      [
+        9,
+        "updated_at",
+        "TEXT",
+        1,
+        null,
+        0
+      ]
+    ],
+    "foreign_keys": [],
+    "indexes": [
+      {
+        "name": "sqlite_autoindex_research_runs_1",
+        "unique": true,
+        "columns": [
+          "id"
+        ],
+        "partial": false
+      }
+    ]
+  },
+  "mcp_servers": {
+    "columns": [
+      [
+        0,
+        "id",
+        "TEXT",
+        0,
+        null,
+        1
+      ],
+      [
+        1,
+        "name",
+        "TEXT",
+        1,
+        null,
+        0
+      ],
+      [
+        2,
+        "transport",
+        "TEXT",
+        1,
+        "'stdio'",
+        0
+      ],
+      [
+        3,
+        "command_or_url",
+        "TEXT",
+        1,
+        null,
+        0
+      ],
+      [
+        4,
+        "args_json",
+        "TEXT",
+        1,
+        "'[]'",
+        0
+      ],
+      [
+        5,
+        "cwd",
+        "TEXT",
+        1,
+        "''",
+        0
+      ],
+      [
+        6,
+        "enabled",
+        "INTEGER",
+        1,
+        "1",
+        0
+      ],
+      [
+        7,
+        "approved",
+        "INTEGER",
+        1,
+        "0",
+        0
+      ],
+      [
+        8,
+        "timeout_sec",
+        "INTEGER",
+        1,
+        "20",
+        0
+      ],
+      [
+        9,
+        "created_at",
+        "TEXT",
+        1,
+        null,
+        0
+      ]
+    ],
+    "foreign_keys": [],
+    "indexes": [
+      {
+        "name": "sqlite_autoindex_mcp_servers_2",
+        "unique": true,
+        "columns": [
+          "name"
+        ],
+        "partial": false
+      },
+      {
+        "name": "sqlite_autoindex_mcp_servers_1",
+        "unique": true,
+        "columns": [
+          "id"
+        ],
+        "partial": false
+      }
+    ]
+  },
+  "jobs": {
+    "columns": [
+      [
+        0,
+        "id",
+        "TEXT",
+        0,
+        null,
+        1
+      ],
+      [
+        1,
+        "kind",
+        "TEXT",
+        1,
+        null,
+        0
+      ],
+      [
+        2,
+        "target",
+        "TEXT",
+        1,
+        null,
+        0
+      ],
+      [
+        3,
+        "status",
+        "TEXT",
+        1,
+        "'queued'",
+        0
+      ],
+      [
+        4,
+        "progress",
+        "INTEGER",
+        1,
+        "0",
+        0
+      ],
+      [
+        5,
+        "message",
+        "TEXT",
+        1,
+        "''",
+        0
+      ],
+      [
+        6,
+        "result_json",
+        "TEXT",
+        1,
+        "'{}'",
+        0
+      ],
+      [
+        7,
+        "created_at",
+        "TEXT",
+        1,
+        null,
+        0
+      ],
+      [
+        8,
+        "updated_at",
+        "TEXT",
+        1,
+        null,
+        0
+      ]
+    ],
+    "foreign_keys": [],
+    "indexes": [
+      {
+        "name": "sqlite_autoindex_jobs_1",
+        "unique": true,
+        "columns": [
+          "id"
+        ],
+        "partial": false
+      }
+    ]
+  },
+  "audit_logs": {
+    "columns": [
+      [
+        0,
+        "id",
+        "TEXT",
+        0,
+        null,
+        1
+      ],
+      [
+        1,
+        "event_type",
+        "TEXT",
+        1,
+        null,
+        0
+      ],
+      [
+        2,
+        "actor",
+        "TEXT",
+        1,
+        "'user'",
+        0
+      ],
+      [
+        3,
+        "target",
+        "TEXT",
+        1,
+        "''",
+        0
+      ],
+      [
+        4,
+        "detail",
+        "TEXT",
+        1,
+        "''",
+        0
+      ],
+      [
+        5,
+        "created_at",
+        "TEXT",
+        1,
+        null,
+        0
+      ]
+    ],
+    "foreign_keys": [],
+    "indexes": [
+      {
+        "name": "sqlite_autoindex_audit_logs_1",
+        "unique": true,
+        "columns": [
+          "id"
+        ],
+        "partial": false
+      }
+    ]
+  },
+  "providers": {
+    "columns": [
+      [
+        0,
+        "id",
+        "TEXT",
+        0,
+        null,
+        1
+      ],
+      [
+        1,
+        "name",
+        "TEXT",
+        1,
+        null,
+        0
+      ],
+      [
+        2,
+        "provider_type",
+        "TEXT",
+        1,
+        null,
+        0
+      ],
+      [
+        3,
+        "base_url",
+        "TEXT",
+        1,
+        "''",
+        0
+      ],
+      [
+        4,
+        "api_key_enc",
+        "TEXT",
+        1,
+        "''",
+        0
+      ],
+      [
+        5,
+        "default_model",
+        "TEXT",
+        1,
+        "''",
+        0
+      ],
+      [
+        6,
+        "models_json",
+        "TEXT",
+        1,
+        "'[]'",
+        0
+      ],
+      [
+        7,
+        "enabled",
+        "INTEGER",
+        1,
+        "1",
+        0
+      ],
+      [
+        8,
+        "is_local",
+        "INTEGER",
+        1,
+        "0",
+        0
+      ],
+      [
+        9,
+        "last_status",
+        "TEXT",
+        1,
+        "'untested'",
+        0
+      ],
+      [
+        10,
+        "last_error",
+        "TEXT",
+        1,
+        "''",
+        0
+      ],
+      [
+        11,
+        "created_at",
+        "TEXT",
+        1,
+        null,
+        0
+      ],
+      [
+        12,
+        "updated_at",
+        "TEXT",
+        1,
+        null,
+        0
+      ]
+    ],
+    "foreign_keys": [],
+    "indexes": [
+      {
+        "name": "sqlite_autoindex_providers_1",
+        "unique": true,
+        "columns": [
+          "id"
+        ],
+        "partial": false
+      }
+    ]
+  },
+  "book_bookmarks": {
+    "columns": [
+      [
+        0,
+        "id",
+        "TEXT",
+        0,
+        null,
+        1
+      ],
+      [
+        1,
+        "book_id",
+        "TEXT",
+        1,
+        null,
+        0
+      ],
+      [
+        2,
+        "page_num",
+        "INTEGER",
+        1,
+        null,
+        0
+      ],
+      [
+        3,
+        "label",
+        "TEXT",
+        1,
+        "''",
+        0
+      ],
+      [
+        4,
+        "created_at",
+        "TEXT",
+        1,
+        null,
+        0
+      ]
+    ],
+    "foreign_keys": [],
+    "indexes": [
+      {
+        "name": "sqlite_autoindex_book_bookmarks_1",
+        "unique": true,
+        "columns": [
+          "id"
+        ],
+        "partial": false
+      }
+    ]
+  },
+  "memory_tombstones": {
+    "columns": [
+      [
+        0,
+        "user_id",
+        "TEXT",
+        1,
+        null,
+        1
+      ],
+      [
+        1,
+        "content_hash",
+        "TEXT",
+        1,
+        null,
+        2
+      ],
+      [
+        2,
+        "created_at",
+        "TEXT",
+        1,
+        null,
+        0
+      ]
+    ],
+    "foreign_keys": [],
+    "indexes": [
+      {
+        "name": "sqlite_autoindex_memory_tombstones_1",
+        "unique": true,
+        "columns": [
+          "user_id",
+          "content_hash"
+        ],
+        "partial": false
+      }
+    ]
+  }
+}
