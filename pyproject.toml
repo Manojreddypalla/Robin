@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "robin-workbench"
+version = "3.0.0.dev1"
+requires-python = ">=3.11"
+dependencies = ["fastapi==0.135.3", "uvicorn==0.40.0", "sqlalchemy==2.0.46", "psycopg[binary]==3.3.3", "pgvector==0.4.2", "alembic==1.18.4", "pydantic-settings==2.12.0", "PyMuPDF==1.27.1", "httpx==0.28.1"]
+
+[project.optional-dependencies]
+test = ["pytest==9.0.2", "playwright==1.58.0"]
+
+[tool.setuptools.packages.find]
+where = ["backend"]
+include = ["robin*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests/rebuild"]
+pythonpath = ["backend"]

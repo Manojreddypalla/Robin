@@ -1,0 +1,20 @@
+name: robin3-rebuild
+services:
+  postgres:
+    image: pgvector/pgvector:0.8.2-pg17
+    environment:
+      POSTGRES_USER: robin
+      POSTGRES_PASSWORD: ${ROBIN_DATABASE_PASSWORD:?Set ROBIN_DATABASE_PASSWORD in the shell}
+      POSTGRES_DB: robin_rebuild
+    ports:
+      - "127.0.0.1:5544:5432"
+    volumes:
+      - robin3_postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U robin -d robin_rebuild"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    mem_limit: 1g
+volumes:
+  robin3_postgres:
