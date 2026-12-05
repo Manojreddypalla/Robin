@@ -25,10 +25,14 @@ Pop-Location
 Push-Location backend/research_engine
 npm ci --ignore-scripts
 Pop-Location
+.\venv\Scripts\python.exe -c "import gitingest"
+npm ci --ignore-scripts --prefix backend/code_engine
 .\start.ps1
 ```
 
 Configure provider endpoints and models in Settings. Cloud providers require valid credentials. Local generation requires a running Ollama or another supported local endpoint and an installed model. Robin reports unavailable selected providers rather than silently substituting another model.
+
+The repository workspace executes pinned OpenCode with the selected model, including local Ollama models through a native context-controlled adapter. GitIngest extraction, source inspection, expandable tool activity, reviewed snapshot diffs, CLI command approvals, cancellation and retained sessions are described in the [repository agent guide](docs/REPOSITORY_AGENT.md).
 
 The app runs at [localhost:5173](http://127.0.0.1:5173); API documentation is at [localhost:8000/docs](http://127.0.0.1:8000/docs). Use `.\stop.ps1` to stop it. Launch services only once; the frontend uses a strict port to avoid opening a second application on an unexpected port.
 

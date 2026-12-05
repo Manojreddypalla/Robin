@@ -21,7 +21,7 @@ from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
 from ..core.db import _utc_now, create_confirmation, get_conn
 from ..core.processes import run_process
 from ..core.security import managed_path
-from ..core.runtime import await_cancellable
+from ..core.runtime import await_cancellable, RunCancelled
 from .llm_service import invoke_utility_llm
 from .repo_engine import (
     get_repo,
@@ -33,6 +33,26 @@ from .repo_engine import (
 MAX_FILE_BYTES = 1_000_000
 MAX_OUTPUT_CHARS = 32_000
 _write_lock = threading.Lock()
+_command_cancel: dict[str, threading.Event] = {}
+_command_lock = threading.Lock()
+
+
+def begin_command(execution_id: str):
+    with _command_lock:
+        _command_cancel[execution_id] = threading.Event()
+
+
+def end_command(execution_id: str):
+    with _command_lock:
+        _command_cancel.pop(execution_id, None)
+
+
+def cancel_command(execution_id: str) -> bool:
+    with _command_lock:
+        event = _command_cancel.get(execution_id)
+        if event:
+            event.set()
+        return event is not None
 
 
 class FileConflictError(ValueError):
@@ -246,7 +266,27 @@ def run_project_command(args: dict[str, Any]) -> tuple[str, list[dict[str, Any]]
         if os.name == "nt"
         else [shell, "-c", command]
     )
-    execution = run_process(argv, directory, timeout, MAX_OUTPUT_CHARS)
+    with _command_lock:
+        cancel = _command_cancel.get(args.get("_execution_id", ""))
+    try:
+        execution = run_process(
+            argv,
+            directory,
+            timeout,
+            MAX_OUTPUT_CHARS,
+            cancel_event=cancel,
+            owner_job=True,
+        )
+    except RunCancelled:
+        execution = {
+            "exit_code": None,
+            "stdout": "",
+            "stderr": "",
+            "cancelled": True,
+            "timed_out": False,
+            "truncated": False,
+            "duration_sec": 0,
+        }
     result = {
         "command": command,
         "cwd": str(directory),

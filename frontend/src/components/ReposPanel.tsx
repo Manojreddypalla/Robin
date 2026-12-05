@@ -18,9 +18,16 @@ import {
   X,
 } from "lucide-react";
 import { api } from "../api";
-import type { ChatMessage, PipelineStep } from "../types";
+import type { ChatMessage, PipelineStep, PendingConfirmation } from "../types";
 import { MarkdownMessage } from "./MarkdownMessage";
-import { PipelineBadge } from "./PipelineBadge";
+function RepoActivity({ steps }: { steps: PipelineStep[] }) {
+  return <div aria-label="Repository activity" style={{ display: "flex", flexDirection: "column", gap: 5 }}>
+    {steps.map((step) => <details key={step.node}>
+      <summary style={{ cursor: "pointer", fontSize: "0.75rem" }}>{step.label} · {step.status}</summary>
+      <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", maxHeight: 220, overflow: "auto", fontSize: "0.72rem" }}>{step.detail || ""}</pre>
+    </details>)}
+  </div>;
+}
 import { ResizeHandle } from "./ResizeHandle";
 
 interface RepoItem {
@@ -100,26 +107,117 @@ export function ReposPanel({ modelChoice, providerId, modelId }: import("../type
   const [liveSteps, setLiveSteps] = useState<PipelineStep[]>([]);
   const [liveAnswer, setLiveAnswer] = useState("");
   const abortRef = useRef<AbortController | null>(null);
+  const runIdRef = useRef<string | null>(null);
+  const scopeRef = useRef(0);
+  const [chatError, setChatError] = useState("");
+  const [command, setCommand] = useState("");
+  const [commandBusy, setCommandBusy] = useState(false);
+  const activeCommandRef = useRef<string | null>(null);
+  const [activeCommandId, setActiveCommandId] = useState<string | null>(null);
+  const [pendingCommands, setPendingCommands] = useState<PendingConfirmation[]>([]);
+  const pendingCommand = pendingCommands[0] || null;
+  const [threadLoading, setThreadLoading] = useState(false);
+  const [repoMode, setRepoMode] = useState<"analyze" | "code">("analyze");
+  const reviewCommand = async () => {
+    if (!selected || !command.trim() || streaming || commandBusy) return;
+    const scope = scopeRef.current;
+    setCommandBusy(true);
+    setChatError("");
+    try {
+      const tid = repoThreadId || (await api.createThread(`Repo: ${selected.name}`, modelChoice)).id;
+      if (scope !== scopeRef.current) return;
+      setRepoThreadId(tid);
+      localStorage.setItem(`robin_repo_thread_${selected.id}`, tid);
+      const response = await fetch("/api/developer/commands", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ thread_id: tid, repo_id: selected.id, command, cwd: ".", timeout_sec: 60 }) });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || "Could not prepare command");
+      if (scope === scopeRef.current) setPendingCommands([data]);
+    } catch (error) { if (scope === scopeRef.current) setChatError(String(error)); }
+    finally { if (scope === scopeRef.current) setCommandBusy(false); }
+  };
+  const decideCommand = async (approved: boolean) => {
+    if (!pendingCommand || commandBusy) return;
+    const scope = scopeRef.current;
+    setCommandBusy(true);
+    try {
+      if (pendingCommand.tool_name === "repo_runtime_permission") {
+        const response = await fetch(`/api/repos/agent/permissions/${pendingCommand.id}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ approved }) });
+        if (!response.ok) throw new Error("This permission request has expired. Stop and retry the turn.");
+        if (scope === scopeRef.current) setPendingCommands((prev) => prev.slice(1));
+        return;
+      }
+      if (approved && pendingCommand.tool_name === "developer_run_command") {
+        activeCommandRef.current = pendingCommand.id;
+        setActiveCommandId(pendingCommand.id);
+      }
+      const result = await api.confirmTool(pendingCommand.id, approved);
+      if (scope !== scopeRef.current) return;
+      setPendingCommands((prev) => prev.slice(1));
+      setCommand("");
+      setMessages((prev) => [...prev, result.message]);
+    } catch (error) { if (scope === scopeRef.current) setChatError(String(error)); }
+    finally {
+      if (scope === scopeRef.current) {
+        setCommandBusy(false); activeCommandRef.current = null; setActiveCommandId(null);
+      }
+    }
+  };
+  const stopAgent = () => {
+    if (activeCommandRef.current) void fetch(`/api/developer/commands/${activeCommandRef.current}/cancel`, { method: "POST" }).catch(() => {});
+    activeCommandRef.current = null;
+    setActiveCommandId(null);
+    if (runIdRef.current) void api.cancelRun(runIdRef.current).catch(() => {});
+    abortRef.current?.abort();
+    runIdRef.current = null;
+    setPendingCommands((prev) => prev.filter((item) => item.tool_name !== "repo_runtime_permission"));
+  };
+  useEffect(() => () => { scopeRef.current++; stopAgent(); }, []);
   const editorRef = useRef<any>(null);
   const decoRef = useRef<string[]>([]);
 
   useEffect(() => {
+    let active = true;
     fetch("/api/repos")
       .then((r) => r.json())
       .then((d) => {
+        if (!active) return;
         const list: RepoItem[] = d.repos || [];
         setRepos(list);
         if (list.length) selectRepo(list[0]);
-      });
+      }).catch((error) => { if (active) setChatError(String(error)); });
+    return () => { active = false; };
   }, []);
 
   const loadDir = async (repoId: string, dir = "") => {
+    const scope = scopeRef.current;
     const res = await fetch(`/api/repos/${encodeURIComponent(repoId)}/tree?dir=${encodeURIComponent(dir)}`).then((r) => r.json());
-    setTreeMap((prev) => ({ ...prev, [dir]: res.items || [] }));
+    if (scope === scopeRef.current) setTreeMap((prev) => ({ ...prev, [dir]: res.items || [] }));
   };
 
   const selectRepo = async (repo: RepoItem) => {
+    scopeRef.current++;
+    stopAgent();
+    setStreaming(false);
+    setRepoThreadId(null);
+    setPendingCommands([]);
+    setCommandBusy(false);
+    setCommand("");
+    setMessages([]);
+    setLiveSteps([]);
+    setLiveAnswer("");
+    setChatError("");
     setSelected(repo);
+    const scope = scopeRef.current;
+    const savedThread = localStorage.getItem(`robin_repo_thread_${repo.id}`);
+    setThreadLoading(!!savedThread);
+    if (savedThread) void Promise.all([
+      api.getThread(savedThread),
+      fetch(`/api/repos/agent/conversations/${savedThread}/pending`).then((r) => r.ok ? r.json() : { confirmations: [] }),
+    ]).then(([detail, pending]) => {
+      if (scope === scopeRef.current) { setRepoThreadId(savedThread); setMessages(detail.messages); setPendingCommands(pending.confirmations || []); }
+    }).catch(() => localStorage.removeItem(`robin_repo_thread_${repo.id}`))
+      .finally(() => { if (scope === scopeRef.current) setThreadLoading(false); });
     setTreeMap({});
     setExpandedDirs(new Set());
     setTabs([]);
@@ -128,7 +226,7 @@ export function ReposPanel({ modelChoice, providerId, modelId }: import("../type
     loadDir(repo.id, "");
     fetch(`/api/repos/${encodeURIComponent(repo.id)}/history`)
       .then((r) => r.json())
-      .then((d) => setCommits(d.commits || []))
+      .then((d) => { if (scope === scopeRef.current) setCommits(d.commits || []); })
       .catch(() => {});
   };
 
@@ -166,6 +264,7 @@ export function ReposPanel({ modelChoice, providerId, modelId }: import("../type
 
   const openFile = async (relPath: string, hlRange: [number, number] | null = null) => {
     if (!selected) return;
+    const scope = scopeRef.current;
     setActivePath(relPath);
     setHighlightRange(hlRange);
 
@@ -174,6 +273,8 @@ export function ReposPanel({ modelChoice, providerId, modelId }: import("../type
         fetch(`/api/repos/${encodeURIComponent(selected.id)}/file?path=${encodeURIComponent(relPath)}&start=1&end=1000`).then((r) => r.json()),
         fetch(`/api/repos/${encodeURIComponent(selected.id)}/symbols?path=${encodeURIComponent(relPath)}`).then((r) => r.json()).catch(() => ({ symbols: [] })),
       ]);
+      if (scope !== scopeRef.current) return;
+      if (fileRes.detail) { setChatError(String(fileRes.detail)); return; }
       const rawLines = String(fileRes.content || "")
         .split("\n")
         .map((ln: string) => ln.replace(/^\d+:\s?/, ""));
@@ -187,73 +288,67 @@ export function ReposPanel({ modelChoice, providerId, modelId }: import("../type
 
   const runSearch = async () => {
     if (!selected || !searchQ.trim()) return;
+    const scope = scopeRef.current;
     const res = await fetch(`/api/repos/${encodeURIComponent(selected.id)}/search?q=${encodeURIComponent(searchQ)}`).then((r) => r.json());
+    if (scope !== scopeRef.current) return;
     setHits(res.hits || []);
     setLeftTab("search");
   };
 
   const sendCodeQuestion = async (override?: string) => {
     const q = (override ?? chatInput).trim();
-    if (!q || !selected || streaming) return;
+    if (!q || !selected || streaming || commandBusy || threadLoading || pendingCommand) return;
 
+    const scope = scopeRef.current;
     let tid = repoThreadId;
-    if (!tid) {
-      const t = await api.createThread(`Repo: ${selected.name}`, modelChoice);
-      tid = t.id;
-      setRepoThreadId(tid);
-    }
-    setMessages((prev) => [
-      ...prev,
-      { id: `u-${Date.now()}`, thread_id: tid!, role: "user", content: q, citations: [], pipeline_steps: [], attachments: [], stopped: false, created_at: new Date().toISOString() },
-    ]);
-    if (!override) setChatInput("");
     setStreaming(true);
+    setChatError("");
     setLiveSteps([]);
     setLiveAnswer("");
-
     const ctrl = new AbortController();
     abortRef.current = ctrl;
-    const contextual = activePath ? `${q} (active file: ${activePath})` : q;
-
     try {
-      await api.streamChat(
-        {
-          thread_id: tid,
-          message: contextual,
-          model_choice: modelChoice,
-          provider_id: providerId,
-          model_id: modelId,
-          agent_mode: "repo_search",
-          source_only: true,
-          repo_id: selected.name,
-          file_context: "",
-          folder_context: "",
-          attachments: [],
-        },
-        (ev) => {
-          if (ev.type === "step") {
-            setLiveSteps((prev) => {
-              const idx = prev.findIndex((s) => s.node === ev.node);
-              const nextStep: PipelineStep = { node: ev.node, label: ev.label, status: ev.status, detail: (ev as any).detail };
-              if (idx >= 0) {
-                const copy = [...prev];
-                copy[idx] = nextStep;
-                return copy;
-              }
-              return [...prev, nextStep];
-            });
-          } else if (ev.type === "token") {
-            setLiveAnswer((p) => p + ev.content);
-          }
-        },
-        ctrl.signal
-      );
+      if (!tid) {
+        const thread = await api.createThread(`Repo: ${selected.name}`, modelChoice);
+        if (scope !== scopeRef.current) return;
+        tid = thread.id;
+        setRepoThreadId(tid);
+        localStorage.setItem(`robin_repo_thread_${selected.id}`, tid);
+      }
+      setMessages((prev) => [...prev, {
+        id: `u-${Date.now()}`, thread_id: tid!, role: "user", content: q,
+        citations: [], pipeline_steps: [], attachments: [], stopped: false, created_at: new Date().toISOString(),
+      }]);
+      if (!override) setChatInput("");
+      await api.streamChat({
+        thread_id: tid, message: activePath ? `${q} (active file: ${activePath})` : q,
+        model_choice: modelChoice, provider_id: providerId, model_id: modelId,
+        agent_mode: "repo_search", source_only: true, repo_id: selected.id, repo_mode: repoMode,
+        file_context: "", folder_context: "", attachments: [],
+      }, (ev) => {
+        if (scope !== scopeRef.current) return;
+        if (ev.type === "run_started") runIdRef.current = ev.run_id;
+        else if (ev.type === "error") setChatError(ev.message);
+        else if (ev.type === "confirmation_required") setPendingCommands((prev) => [...prev, ev.confirmation]);
+        else if (ev.type === "step") setLiveSteps((prev) => {
+          const next: PipelineStep = { node: ev.node, label: ev.label, status: ev.status, detail: (ev as any).detail };
+          return prev.some((s) => s.node === ev.node) ? prev.map((s) => s.node === ev.node ? next : s) : [...prev, next];
+        });
+        else if (ev.type === "token") setLiveAnswer((prev) => prev + ev.content);
+      }, ctrl.signal);
+    } catch (error) {
+      if (scope === scopeRef.current && !ctrl.signal.aborted) setChatError(error instanceof Error ? error.message : "Repository analysis failed.");
     } finally {
-      setStreaming(false);
-      setLiveSteps([]);
-      setLiveAnswer("");
-      const detail = await api.getThread(tid);
-      setMessages(detail.messages);
+      if (scope === scopeRef.current) {
+        runIdRef.current = null;
+        setStreaming(false);
+        if (tid) {
+          try {
+            const detail = await api.getThread(tid);
+            if (scope === scopeRef.current) { setMessages(detail.messages); setLiveSteps([]); setLiveAnswer(""); }
+          } catch { setChatError("Could not reload the saved conversation. The visible response has been retained."); }
+        }
+      }
     }
   };
 
@@ -544,15 +639,26 @@ export function ReposPanel({ modelChoice, providerId, modelId }: import("../type
             />
             <div style={{ width: rightWidth, flexShrink: 0, borderLeft: "1px solid #2b2b2b", background: "#252526", display: "flex", flexDirection: "column" }}>
               <div style={{ padding: "8px 12px", borderBottom: "1px solid #2b2b2b" }}>
-                <div style={{ fontSize: "0.78rem", fontWeight: 600, color: "#cccccc" }}>CODE ARCHAEOLOGIST</div>
-                <div style={{ fontSize: "0.71rem", color: "#888888" }}>{selected ? selected.name : "No repo"}</div>
+                <div style={{ fontSize: "0.78rem", fontWeight: 600, color: "#cccccc" }}>OPENCODE REPOSITORY AGENT</div>
+                <div style={{ fontSize: "0.71rem", color: "#888888" }}>{selected ? selected.name : "No repo"} · selected model · GitIngest</div>
+                <select aria-label="Repository agent mode" className="select" value={repoMode} disabled={streaming || commandBusy || !!pendingCommand} onChange={(e) => setRepoMode(e.target.value as "analyze" | "code")}>
+                  <option value="analyze">Analyze / Plan</option><option value="code">Code · review diffs</option>
+                </select>
+                <button type="button" className="btn" disabled={!selected || commandBusy} onClick={() => {
+                  if (!selected) return;
+                  scopeRef.current++;
+                  stopAgent();
+                  localStorage.removeItem(`robin_repo_thread_${selected.id}`);
+                  setRepoThreadId(null); setMessages([]); setPendingCommands([]);
+                  setLiveSteps([]); setLiveAnswer(""); setChatError(""); setThreadLoading(false); setStreaming(false);
+                }}>New session</button>
               </div>
 
               <div style={{ flex: 1, overflowY: "auto", padding: 10, display: "flex", flexDirection: "column", gap: 10 }}>
                 {messages.length === 0 && !streaming && (
                   <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                     <div style={{ fontSize: "0.78rem", color: "#aaaaaa" }}>
-                      Ask about <strong>{selected?.name}</strong>. Click citations to jump to exact lines.
+                      Inspect <strong>{selected?.name}</strong> with OpenCode tools and GitIngest context. Code mode works in an isolated snapshot; review diffs before applying changes.
                     </div>
                     {["Where is the main entry point?", "Explain the architecture", activePath ? `Explain ${activePath}` : "How are errors handled?"].map((q) => (
                       <button key={q} type="button" className="btn" style={{ justifyContent: "flex-start", fontSize: "0.75rem", background: "#2d2d2d" }} onClick={() => sendCodeQuestion(q)}>
@@ -564,7 +670,7 @@ export function ReposPanel({ modelChoice, providerId, modelId }: import("../type
 
                 {messages.map((m) => (
                   <div key={m.id} style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                    {m.role === "assistant" && m.pipeline_steps?.length > 0 && <PipelineBadge steps={m.pipeline_steps} />}
+                    {m.role === "assistant" && m.pipeline_steps?.length > 0 && <RepoActivity steps={m.pipeline_steps} />}
                     <div className={`msg-bubble ${m.role === "user" ? "msg-user" : "msg-assistant"}`} style={{ fontSize: "0.82rem", padding: m.role === "user" ? "7px 10px" : 0 }}>
                       {m.role === "user" ? m.content : <MarkdownMessage content={m.content} />}
                     </div>
@@ -586,7 +692,7 @@ export function ReposPanel({ modelChoice, providerId, modelId }: import("../type
 
                 {streaming && (
                   <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                    <PipelineBadge steps={liveSteps} />
+                    <RepoActivity steps={liveSteps} />
                     <div style={{ fontSize: "0.82rem" }}>
                       <MarkdownMessage content={(liveAnswer || "Thinking…") + " ▌"} />
                     </div>
@@ -594,13 +700,33 @@ export function ReposPanel({ modelChoice, providerId, modelId }: import("../type
                 )}
               </div>
 
+              <details style={{ borderTop: "1px solid #444", padding: 8 }}>
+                <summary style={{ cursor: "pointer" }}>Repository CLI · {selected?.name || "Select a repo"}</summary>
+                <div style={{ fontSize: "0.72rem", margin: "6px 0" }}>Commands run in the selected repository after review (60 second limit).</div>
+                <input aria-label="Repository command" className="input" value={command} onChange={(e) => setCommand(e.target.value)} placeholder="git status / test command" disabled={commandBusy || streaming || !!pendingCommand} />
+                <button type="button" className="btn" onClick={reviewCommand} disabled={!selected || !command.trim() || commandBusy || streaming || !!pendingCommand}>Review command</button>
+              </details>
+              {pendingCommand && <div style={{ padding: 8, border: "1px solid #888" }}>
+                <strong>{pendingCommand.tool_name === "developer_write_file" ? "Review file diff" : "Review command"} ({pendingCommands.length})</strong>
+                <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{pendingCommand.summary}</pre>
+                {pendingCommand.args.diff ? <pre style={{ whiteSpace: "pre-wrap", maxHeight: 260, overflow: "auto" }}>{String(pendingCommand.args.diff)}</pre> : null}
+                <button type="button" className="btn" disabled={commandBusy || (streaming && pendingCommand.tool_name !== "repo_runtime_permission")} onClick={() => decideCommand(true)}>{commandBusy ? "Working…" : pendingCommand.tool_name === "developer_write_file" ? "Approve and apply" : "Approve and run"}</button>
+                <button type="button" className="btn" disabled={commandBusy || (streaming && pendingCommand.tool_name !== "repo_runtime_permission")} onClick={() => decideCommand(false)}>Decline</button>
+                {activeCommandId && <button type="button" className="btn" onClick={() => {
+                  void fetch(`/api/developer/commands/${activeCommandId}/cancel`, { method: "POST" }).then((r) => r.json()).then((data) => {
+                    if (!data.cancelled) setChatError("The command has not started or has already finished.");
+                  }).catch((error) => setChatError(String(error)));
+                }}>Stop command</button>}
+              </div>}
+              {messages.length > 0 && !pendingCommand && <button type="button" className="btn" disabled={streaming || commandBusy} onClick={() => sendCodeQuestion("Continue the repository investigation using the actual command results in this conversation. Explain failures and remaining validation.")}>Analyze latest results</button>}
+              {chatError && <div role="alert" style={{ color: "#f87171", padding: 8 }}>{chatError}</div>}
               <div style={{ padding: 8, borderTop: "1px solid #2b2b2b" }}>
                 <div className="composer-pill" style={{ borderRadius: 12, padding: "5px 8px", background: "#3c3c3c" }}>
                   <textarea
                     rows={1}
                     placeholder={`Ask about ${selected?.name || "repo"}…`}
                     value={chatInput}
-                    disabled={streaming || !selected}
+                    disabled={streaming || commandBusy || threadLoading || !!pendingCommand || !selected}
                     onChange={(e) => setChatInput(e.target.value)}
                     onKeyDown={(e) => {
                       if (e.key === "Enter" && !e.shiftKey) {
@@ -611,11 +737,11 @@ export function ReposPanel({ modelChoice, providerId, modelId }: import("../type
                     style={{ flex: 1, background: "transparent", border: "none", outline: "none", resize: "none", fontSize: "0.82rem", padding: "3px 4px" }}
                   />
                   {streaming ? (
-                    <button type="button" className="composer-send-btn" style={{ width: 26, height: 26, background: "#ef4444", color: "#fff" }} onClick={() => abortRef.current?.abort()}>
+                    <button type="button" className="composer-send-btn" style={{ width: 26, height: 26, background: "#ef4444", color: "#fff" }} onClick={stopAgent}>
                       <Square size={10} fill="#fff" />
                     </button>
                   ) : (
-                    <button type="button" className="composer-send-btn" style={{ width: 26, height: 26 }} disabled={!chatInput.trim() || !selected} onClick={() => sendCodeQuestion()}>
+                    <button type="button" className="composer-send-btn" style={{ width: 26, height: 26 }} disabled={!chatInput.trim() || !selected || commandBusy || threadLoading || !!pendingCommand} onClick={() => sendCodeQuestion()}>
                       <ArrowUp size={13} />
                     </button>
                   )}

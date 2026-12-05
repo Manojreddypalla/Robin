@@ -76,3 +76,8 @@ async def propose_command(body: CommandRequest):
         body.cwd,
         body.timeout_sec,
     )
+
+
+@router.post("/commands/{execution_id}/cancel")
+async def cancel_project_command(execution_id: str):
+    return {"cancelled": developer.cancel_command(execution_id)}

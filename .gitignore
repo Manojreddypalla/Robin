@@ -44,6 +44,7 @@ workspace/
 frontend/node_modules/
 frontend/dist/
 backend/research_engine/node_modules/
+backend/code_engine/node_modules/
 *.tsbuildinfo
 .ruff_cache/
 .pytest_cache/

@@ -30,6 +30,10 @@ Developer edits require a reviewed diff with an expected source hash, rechecked 
 
 Both stdio and streamable HTTP MCP connections require a recorded approval. The official SDK negotiates tools, resources and prompts. Capability discovery and tool calls have bounds; tool calls validate arguments against the advertised schema. The existing reference server is a compatibility component, not the future separate MCP server product.
 
+## Repository agents
+
+Repository analysis is separate from literature retrieval. The selected-repository chat path delegates to the pinned OpenCode runtime through an authenticated private worker API. GitIngest builds filtered, hashed source snapshots; OpenCode performs actual tool investigation and optional snapshot edits. Original edits remain behind Robin's hash-checked approvals. Semantic candidates must match the selected repository/current source hash, with lexical inspection available offline. Sessions and manifests are private generated data; the active application database and legacy stores are preserved. See [repository agent behavior and limits](REPOSITORY_AGENT.md).
+
 ## Open-source research
 
 The research endpoint runs the pinned dzhng/deep-research TypeScript recursion and report writer through a private Node worker. Robin supplies model and inspected-source ports, selected-provider handling, estimated context budgets, private-source controls, persistent progress/learnings and cancellation. No Firecrawl key or separate research UI is required. The former custom Python loop is replaced; missing engine dependencies are explicit failures. Existing research history remains readable. See [the evaluated integration](research/DEEP_RESEARCH_ENGINE_EVALUATION.md).

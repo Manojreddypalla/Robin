@@ -35,6 +35,7 @@ async def api_chat_stream(req: ChatRequest):
             temporary=req.temporary,
             book_id=req.book_id,
             repo_id=req.repo_id,
+            repo_mode=req.repo_mode,
             file_context=req.file_context,
             folder_context=req.folder_context,
             attachments=[a.model_dump() for a in req.attachments],
@@ -86,16 +87,33 @@ async def api_confirm_tool(body: ConfirmationDecision):
         )
         return {"confirmation": updated, "message": msg}
 
+    execution_id = None
+    if conf["tool_name"] == "developer_run_command":
+        from ..services.developer_service import begin_command
+
+        execution_id = body.confirmation_id
+        begin_command(execution_id)
     try:
         res = await asyncio.to_thread(
-            execute_tool, conf["tool_name"], conf["args"], True
+            execute_tool,
+            conf["tool_name"],
+            {**conf["args"], "_execution_id": execution_id}
+            if execution_id
+            else conf["args"],
+            True,
         )
         output = res.get("output", "")
+        verb = (
+            "Cancelled"
+            if conf["tool_name"] == "developer_run_command"
+            and json.loads(output).get("cancelled")
+            else "Executed"
+        )
         updated = resolve_confirmation(body.confirmation_id, "approved", output)
         msg = add_message(
             conf["thread_id"],
             "assistant",
-            f"Executed `{conf['tool_name']}`:\n\n```\n{output}\n```",
+            f"{verb} `{conf['tool_name']}`:\n\n```\n{output}\n```",
             citations=res.get("citations", []),
         )
         return {"confirmation": updated, "message": msg}
@@ -107,3 +125,8 @@ async def api_confirm_tool(body: ConfirmationDecision):
             f"Tool `{conf['tool_name']}` failed: {exc}",
         )
         return {"confirmation": updated, "message": msg}
+    finally:
+        if execution_id:
+            from ..services.developer_service import end_command
+
+            end_command(execution_id)

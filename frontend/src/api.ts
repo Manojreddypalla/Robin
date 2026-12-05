@@ -132,6 +132,7 @@ export const api = {
       temporary?: boolean;
       book_id?: string;
       repo_id?: string;
+      repo_mode?: "analyze" | "code";
       file_context: string;
       folder_context: string;
       attachments: AttachmentMeta[];

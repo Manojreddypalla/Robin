@@ -9,10 +9,16 @@ import uuid
 from pathlib import Path
 from urllib.parse import urlparse
 from typing import Any
-from ..core.config import BOOKS_DIR, PERSONAL_DATA_DIR, REPOS_DIR
+from ..core.config import (
+    BOOKS_DIR,
+    PERSONAL_DATA_DIR,
+    REPOS_DIR,
+    DATA_DIR,
+    get_settings,
+)
 from ..core.processes import run_process
 from ..core.runtime import RunCancelled
-from ..core.security import protected_component
+from ..core.security import protected_component, redact
 from .memory_service import add_memory_entry
 from .rag_service import get_book_vault, get_repo_vault, invalidate_search_cache
 
@@ -173,9 +179,6 @@ def _index(vault, chunks, cancel_event=None):
 
 
 def ingest_github_repo(repo_url: str, cancel_event=None) -> dict[str, Any]:
-    from langchain_core.documents import Document
-    from langchain_text_splitters import Language, RecursiveCharacterTextSplitter
-
     clean = _validate_repo_url(repo_url)
     name = urlparse(clean).path.rstrip("/").split("/")[-1].removesuffix(".git")
     if not name or name in {".", ".."} or protected_component(name):
@@ -231,66 +234,63 @@ def ingest_github_repo(repo_url: str, cancel_event=None) -> dict[str, Any]:
         raise RunCancelled()
     if operation["exit_code"] != 0:
         raise RuntimeError("Git operation failed or exceeded its execution bounds.")
-    splitters = {}
-    chunks = []
-    files_loaded = 0
-    for directory, dirs, files in os.walk(target):
-        dirs[:] = [
-            d for d in dirs if d not in IGNORE_DIRS and not protected_component(d)
-        ]
-        for filename in files:
-            if cancel_event and cancel_event.is_set():
-                raise RunCancelled()
-            path = Path(directory) / filename
-            if (
-                protected_component(filename)
-                or path.suffix.lower() not in ALLOWED_REPO_EXTENSIONS
-                or target not in path.resolve().parents
-                or path.stat().st_size > 200_000
-            ):
-                continue
-            raw = path.read_bytes()
-            extension = path.suffix.lower()
-            content = raw.decode("utf-8", errors="replace")
-            language = (
-                Language.PYTHON
-                if extension == ".py"
-                else Language.JS
-                if extension in {".js", ".jsx", ".ts", ".tsx"}
-                else None
-            )
-            if language not in splitters:
-                splitters[language] = (
-                    RecursiveCharacterTextSplitter.from_language(
-                        language,
-                        chunk_size=1200,
-                        chunk_overlap=150,
-                        add_start_index=True,
-                    )
-                    if language
-                    else RecursiveCharacterTextSplitter(
-                        chunk_size=1000, chunk_overlap=150, add_start_index=True
-                    )
-                )
-            document = Document(
-                page_content=content,
-                metadata={
-                    "source": str(path),
-                    "file_name": filename,
-                    "extension": extension,
-                    "type": "repo",
-                    "content_hash": hashlib.sha256(raw).hexdigest(),
-                },
-            )
-            chunks.extend(splitters[language].split_documents([document]))
-            files_loaded += 1
-    if chunks:
-        _index(get_repo_vault(), chunks, cancel_event)
+    from .repo_sources import repository_documents
+
+    extraction, chunks = repository_documents(target, cancel_event)
+    files_loaded = len(extraction["manifest"])
+    cache_dir = DATA_DIR / "repo_indexes"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    cache_file = cache_dir / (
+        hashlib.sha256(str(target).encode()).hexdigest() + ".json"
+    )
+    prior = {}
+    if cache_file.is_file():
+        try:
+            prior = json.loads(cache_file.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            pass
+    settings = get_settings()
+    embedding_identity = f"{settings.ollama_base_url}:{settings.embed_model}"
+    indexed = (
+        prior.get("indexed_files", {})
+        if prior.get("embedding_identity") == embedding_identity
+        else {}
+    )
+    pending_chunks = [
+        chunk
+        for chunk in chunks
+        if indexed.get(chunk.metadata["repo_path"]) != chunk.metadata["content_hash"]
+    ]
+    count, index_error = 0, ""
+    if pending_chunks:
+        try:
+            _index(get_repo_vault(), pending_chunks, cancel_event)
+            count = len(pending_chunks)
+            indexed = {
+                path: record["sha256"]
+                for path, record in extraction["manifest"].items()
+            }
+        except RunCancelled:
+            raise
+        except Exception as exc:
+            index_error = redact(exc)[:300]
+    document = {
+        **extraction,
+        "indexed_files": indexed,
+        "index_error": index_error,
+        "embedding_identity": embedding_identity,
+    }
+    temporary = cache_file.with_suffix(".tmp")
+    temporary.write_text(json.dumps(document, ensure_ascii=False), encoding="utf-8")
+    os.replace(temporary, cache_file)
     return {
         "repo_name": name,
         "action": action,
+        "ingestion_engine": "gitingest",
+        "extraction_truncated": extraction["truncated"],
+        "index_error": index_error,
         "files_loaded": files_loaded,
-        "chunks_indexed": len(chunks),
+        "chunks_indexed": count,
     }
 
 

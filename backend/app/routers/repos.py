@@ -6,6 +6,7 @@ import asyncio
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel
 from ..core.security import managed_path
 
 from ..services.repo_engine import (
@@ -20,6 +21,36 @@ from ..services.repo_engine import (
 )
 
 router = APIRouter(prefix="/api/repos", tags=["repos"])
+
+
+class RuntimePermissionDecision(BaseModel):
+    approved: bool
+
+
+@router.post("/agent/permissions/{request_id}")
+async def api_runtime_permission(request_id: str, body: RuntimePermissionDecision):
+    from ..services.opencode_runtime import respond_permission
+
+    if not respond_permission(request_id, body.approved):
+        raise HTTPException(
+            status_code=409, detail="Permission expired or already answered."
+        )
+    return {"accepted": True}
+
+
+@router.get("/agent/conversations/{thread_id}/pending")
+async def api_pending_repository_actions(thread_id: str):
+    from ..core.db import get_conn, get_confirmation
+
+    def pending():
+        with get_conn() as connection:
+            rows = connection.execute(
+                "SELECT id FROM pending_confirmations WHERE thread_id=? AND status='pending' AND tool_name IN ('developer_write_file','developer_run_command')",
+                (thread_id,),
+            ).fetchall()
+        return [get_confirmation(row["id"]) for row in rows]
+
+    return {"confirmations": await asyncio.to_thread(pending)}
 
 
 @router.get("")

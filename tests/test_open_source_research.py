@@ -331,6 +331,7 @@ class OpenSourceResearchTests(IsolatedRobinTestCase):
 
         with (
             patch.object(ingestion_service, "BOOKS_DIR", literature_engine.BOOKS_DIR),
+            patch.object(ingestion_service, "get_book_vault", return_value=object()),
             patch.object(ingestion_service, "_index") as mock_index,
         ):
             ingested = ingestion_service.ingest_literature_files(

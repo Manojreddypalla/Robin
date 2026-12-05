@@ -89,6 +89,7 @@ class ChatRequest(BaseModel):
     temporary: bool = False
     book_id: str | None = None
     repo_id: str | None = None
+    repo_mode: Literal["analyze", "code"] = "analyze"
     file_context: str = Field(default="", max_length=100_000)
     folder_context: str = Field(default="", max_length=100_000)
     attachments: list[AttachmentMeta] = Field(default_factory=list, max_length=100)

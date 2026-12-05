@@ -9,6 +9,7 @@ import time
 from pathlib import Path
 import psutil
 from .runtime import RunCancelled
+from .process_lifetime import WorkerLifetime
 
 
 def _kill_tree(process: subprocess.Popen) -> None:
@@ -35,6 +36,7 @@ def run_process(
     timeout: float = 60,
     max_output_bytes: int = 128_000,
     cancel_event: threading.Event | None = None,
+    owner_job: bool = False,
 ) -> dict:
     if timeout <= 0 or timeout > 300 or max_output_bytes <= 0:
         raise ValueError("Invalid execution bounds.")
@@ -55,6 +57,14 @@ def run_process(
         creationflags=flags,
         start_new_session=os.name != "nt",
     )
+    lifetime = None
+    if owner_job:
+        try:
+            lifetime = WorkerLifetime(process.pid)
+        except OSError:
+            if process.poll() is None:
+                _kill_tree(process)
+                raise
     output_limit = threading.Event()
     buffers = [bytearray(), bytearray()]
 
@@ -110,6 +120,8 @@ def run_process(
             _kill_tree(process)
         for reader in readers:
             reader.join(timeout=2)
+        if lifetime:
+            lifetime.close()
     return {
         "exit_code": process.returncode,
         "stdout": buffers[0].decode("utf-8", errors="replace"),

@@ -24,6 +24,7 @@ import traceback
 from ..core.prompts import get_combined_prompt, get_source_only_prompt
 from .context_engine import ContextBudget, build_budgeted_messages
 from .developer_service import stream_developer_agent
+from .opencode_runtime import stream_opencode_agent
 from .literature_engine import query_literature_hybrid
 from .llm_service import astream_chat_llm, invoke_utility_llm
 from .mcp_service import CONSEQUENTIAL_TOOLS, execute_tool, plan_tools
@@ -253,6 +254,7 @@ async def stream_chat_turn(
     temporary: bool = False,
     book_id: str | None = None,
     repo_id: str | None = None,
+    repo_mode: str = "analyze",
     file_context: str = "",
     folder_context: str = "",
     attachments: list[dict[str, Any]] | None = None,
@@ -377,6 +379,36 @@ async def stream_chat_turn(
             yield _emit_step("developer", "done")
             saved = persist_assistant(full_text, stopped)
             yield {"type": "done", "stopped": stopped, "message_id": saved["id"]}
+            return
+
+        if choice == "repo_search" and repo_id:
+            async for event in stream_opencode_agent(
+                thread_id,
+                repo_id,
+                user_message,
+                history,
+                model_choice,
+                provider_id,
+                model_id,
+                cancel_event,
+                mode=repo_mode,
+            ):
+                if event["type"] == "token":
+                    full_text += event["content"]
+                elif event["type"] == "citations":
+                    citations = event["citations"]
+                elif event["type"] == "step":
+                    _emit_step(event["node"], event["status"], event.get("detail", ""))
+                    next(s for s in pipeline_steps if s["node"] == event["node"])[
+                        "label"
+                    ] = event["label"]
+                yield event
+            saved = persist_assistant(full_text, cancel_event.is_set())
+            yield {
+                "type": "done",
+                "stopped": cancel_event.is_set(),
+                "message_id": saved["id"],
+            }
             return
 
         # 2. SPECIALIZED NODES
